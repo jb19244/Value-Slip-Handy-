@@ -599,8 +599,8 @@ if aDr != 0
 
 // 11) Einstieg, Teil 3: neuer wartender Einstieg nach einem Strukturbruch
 if msSet and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
-    int cD = msEvUp ? 1 : -1
-    int swB = cD == 1 ? msSwLB : msSwHB
+    int zDr = msEvUp ? 1 : -1
+    int swB = zDr == 1 ? msSwLB : msSwHB
     bool swRec = swB >= bar_index - 30
     if swRec or not msSwR
         int zS = swRec ? swB : bar_index - 30
@@ -610,20 +610,20 @@ if msSet and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
             float cSz = 0.0
             for k = 0 to fvD.size() - 1
                 float gSz = fvT.get(k) - fvB.get(k)
-                if fvD.get(k) == cD and fvI.get(k) >= zS and gSz >= 0.3 * msAtr and gSz > cSz
+                if fvD.get(k) == zDr and fvI.get(k) >= zS and gSz >= 0.3 * msAtr and gSz > cSz
                     cSz := gSz
                     cE := (fvT.get(k) + fvB.get(k)) / 2
         if na(cE)
             for j = 1 to 10
-                if bar_index - j >= zS and ((cD == 1 and close[j] < open[j]) or (cD == -1 and close[j] > open[j]))
-                    cE := cD == 1 ? high[j] : low[j]
+                if bar_index - j >= zS and ((zDr == 1 and close[j] < open[j]) or (zDr == -1 and close[j] > open[j]))
+                    cE := zDr == 1 ? high[j] : low[j]
                     break
-        float cB = swRec ? (cD == 1 ? msSwLE : msSwHE) : (cD == 1 ? msSlP : msShP)
-        float cS = cD == 1 ? cB - msBuf * msAtr : cB + msBuf * msAtr
+        float cB = swRec ? (zDr == 1 ? msSwLE : msSwHE) : (zDr == 1 ? msSlP : msShP)
+        float cS = zDr == 1 ? cB - msBuf * msAtr : cB + msBuf * msAtr
         if not na(cE) and not na(cS)
-            bool cSide = cD == 1 ? (cS < cE and cE < close) : (cS > cE and cE > close)
+            bool cSide = zDr == 1 ? (cS < cE and cE < close) : (cS > cE and cE > close)
             if cSide
-                aDr := cD
+                aDr := zDr
                 aEn := cE
                 aSt := cS
                 aB0 := bar_index
