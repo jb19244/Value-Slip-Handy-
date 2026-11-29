@@ -1,6 +1,7 @@
 // This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
 // TC Levels: 1) Equal Highs und Equal Lows  2) Opens (Tag, Woche, Monat, Quartal, Jahr)  3) Session-Ranges Asia, London, New York in deutscher Zeit
 //            4) Trend-Tabelle über mehrere Zeiteinheiten  5) Trendkerzen zählen (Zahl unter der Kerze)
+// 6) Marktstruktur: Bos, MSs, LiQ, Idm, FvG und Einstieg mit Stop- und Ziel-Box (Regeln wie der Scanner)
 //@version=6
 indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Levels", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500, max_bars_back = 600)
 
@@ -308,3 +309,324 @@ if cOn and cnt > 0 and bar_index > last_bar_index - cKeep
     cLbs.push(label.new(bar_index, low, str.tostring(cnt), xloc = xloc.bar_index, yloc = yloc.belowbar, style = label.style_none, textcolor = cDir == 1 ? tUp : tDn, size = cSiz))
     if cLbs.size() > cKeep
         cLbs.shift().delete()
+
+// =====================================================================
+// 6 · MARKTSTRUKTUR: Bos, MSs, LiQ, Idm, FvG und Einstieg mit Stop- und Ziel-Box
+// Dieselben Regeln wie der Scanner: Bruch erst beim Schluss, FvG aus drei Kerzen,
+// Liquidität = Swing-Hoch/-Tief, das noch nicht geholt ist. Einstieg im FvG, sonst im Order Block.
+// =====================================================================
+grpM   = "6 · Marktstruktur"
+msOn   = input.bool(true, "Marktstruktur einblenden", group = grpM)
+msPiv  = input.int(3, "Swing-Länge (Kerzen links und rechts)", minval = 2, maxval = 10, group = grpM, tooltip = "Ein Swing-Hoch braucht so viele tiefere Kerzen links und rechts davon, ein Swing-Tief entsprechend höhere. Größer = weniger, dafür größere Strukturen.")
+msBos  = input.bool(true, "Bos / MSs (Strukturbruch)", group = grpM, tooltip = "Bos: Schluss über dem letzten Swing-Hoch (unter dem Swing-Tief) in der bisherigen Richtung. MSs: Schluss gegen die bisherige Richtung, also Trendwechsel.")
+msLiq  = input.bool(true, "LiQ (Liquiditäts-Sweep)", group = grpM, tooltip = "Docht über dem Swing-Hoch (unter dem Swing-Tief), der Schluss liegt wieder darunter (darüber). Das Level ist damit abgeholt.")
+msIdm  = input.bool(true, "Idm (Inducement)", group = grpM, tooltip = "Ein kleines Gegen-Swing innerhalb der laufenden Bewegung wird kurz geholt, bevor der Trend weiterläuft.")
+msFvg  = input.bool(true, "FvG (Fair Value Gap)", group = grpM, tooltip = "Lücke aus drei Kerzen. Sie verschwindet, sobald der Kurs sie füllt.")
+msFvgN = input.int(2, "FvG je Richtung (die letzten offenen)", minval = 1, maxval = 5, group = grpM)
+msFvgL = input.int(80, "FvG höchstens so viele Kerzen alt", minval = 10, maxval = 400, group = grpM)
+msSet  = input.bool(true, "Einstieg mit Stop- und Ziel-Box", group = grpM, tooltip = "Ein Einstieg gleichzeitig. Ablauf: Strukturbruch, Rücksetzer in den FvG (sonst Order Block), Stop hinter dem Sweep, Ziel an der nächsten offenen Liquidität.")
+msSwR  = input.bool(true, "Einstieg nur nach LiQ in Gegenrichtung", group = grpM, tooltip = "Long nur, wenn in den letzten 30 Kerzen ein Tief abgeholt wurde (Short entsprechend ein Hoch).")
+msRR   = input.float(2.0, "Mindest-Chance-Risiko (CRV)", minval = 1.0, maxval = 6.0, step = 0.5, group = grpM, tooltip = "Das Ziel muss mindestens so weit entfernt sein wie das Vielfache des Risikos. 2,0 = Ziel doppelt so weit wie der Stop.")
+msBuf  = input.float(0.1, "Stop-Puffer hinter dem Sweep (× ATR 14)", minval = 0.0, maxval = 2.0, step = 0.05, group = grpM)
+msExp  = input.int(30, "Einstieg verfällt nach … Kerzen", minval = 5, maxval = 200, group = grpM)
+msMark = input.int(20, "Markierungen (Bos, MSs, LiQ, Idm) auf dem Chart", minval = 4, maxval = 60, group = grpM)
+msCU   = input.color(color.new(#26A69A, 0), "Farben: aufwärts / abwärts / FvG", inline = "mc", group = grpM)
+msCD   = input.color(color.new(#EF5350, 0), "", inline = "mc", group = grpM)
+msCF   = input.color(color.new(#9E9E9E, 80), "", inline = "mc", group = grpM)
+msCW   = input.color(color.new(#00C853, 70), "Einstieg: Ziel / Stop", inline = "mx", group = grpM)
+msCL   = input.color(color.new(#FF1744, 70), "", inline = "mx", group = grpM)
+
+msAtr = ta.atr(14)
+msPh  = ta.pivothigh(high, msPiv, msPiv)
+msPl  = ta.pivotlow(low, msPiv, msPiv)
+msPh1 = ta.pivothigh(high, 1, 1)
+msPl1 = ta.pivotlow(low, 1, 1)
+
+// Zustand, der von Kerze zu Kerze erhalten bleibt
+var float msShP = na
+var int   msShI = na
+var bool  msShO = false
+var float msSlP = na
+var int   msSlI = na
+var bool  msSlO = false
+var bool  msShSw = false   // Hoch schon einmal als LiQ markiert (nur Markierung, kein Verbrauch)
+var bool  msSlSw = false   // Tief schon einmal als LiQ markiert
+var int   msTr  = 0
+var float msIhP = na
+var int   msIhI = na
+var bool  msIhO = false
+var float msIlP = na
+var int   msIlI = na
+var bool  msIlO = false
+var int   msSwLB = -1000
+var float msSwLE = na
+var int   msSwHB = -1000
+var float msSwHE = na
+var array<float> msPhA = array.new<float>()
+var array<float> msPlA = array.new<float>()
+var array<line>  msLn  = array.new<line>()
+var array<label> msLb  = array.new<label>()
+var array<float> fvT = array.new<float>()
+var array<float> fvB = array.new<float>()
+var array<int>   fvD = array.new<int>()
+var array<int>   fvI = array.new<int>()
+var array<box>   fvX = array.new<box>()
+var int   aDr = 0
+var float aEn = na
+var float aSt = na
+var int   aB0 = 0
+var int   tDr = 0
+var float tEn = na
+var float tSt = na
+var float tTg = na
+var float tRR = na
+var box   tBT = na
+var box   tBS = na
+var label tLb = na
+var bool  msEvUp = false
+var bool  msEvDn = false
+var bool  msAlL  = false
+var bool  msAlS  = false
+
+msEvUp := false
+msEvDn := false
+msAlL  := false
+msAlS  := false
+
+// 1) Swings bestätigen (Referenz für Bos, MSs und LiQ)
+if not na(msPh)
+    msShP := msPh
+    msShI := bar_index - msPiv
+    msShO := true
+    msShSw := false
+    msPhA.push(msPh)
+    if msPhA.size() > 40
+        msPhA.shift()
+if not na(msPl)
+    msSlP := msPl
+    msSlI := bar_index - msPiv
+    msSlO := true
+    msSlSw := false
+    msPlA.push(msPl)
+    if msPlA.size() > 40
+        msPlA.shift()
+
+// 2) Idm-Kandidaten: kleine Swings innerhalb der laufenden Bewegung
+if not na(msPl1) and not na(msSlP) and msTr == 1 and msPl1 > msSlP
+    msIlP := msPl1
+    msIlI := bar_index - 1
+    msIlO := true
+if not na(msPh1) and not na(msShP) and msTr == -1 and msPh1 < msShP
+    msIhP := msPh1
+    msIhI := bar_index - 1
+    msIhO := true
+
+// 3) Bruch und Sweep (vor den Änderungen dieser Kerze ermittelt)
+bool bUp = msShO and close > msShP
+bool bDn = msSlO and close < msSlP
+bool sUp = msShO and not msShSw and not bUp and high > msShP
+bool sDn = msSlO and not msSlSw and not bDn and low < msSlP
+
+// 4) Strukturbruch: Schluss über dem Swing-Hoch (Bos) bzw. unter dem Swing-Tief
+if bUp
+    string kU = msTr == 1 ? "Bos" : "MSs"
+    msTr := 1
+    msShO := false
+    msIlO := false
+    msIhO := false
+    msEvUp := true
+    if msOn and msBos
+        msLn.push(line.new(msShI, msShP, bar_index, msShP, xloc = xloc.bar_index, color = msCU, width = 1))
+        msLb.push(label.new(bar_index, high, kU, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCU, size = size.tiny))
+if bDn
+    string kD = msTr == -1 ? "Bos" : "MSs"
+    msTr := -1
+    msSlO := false
+    msIlO := false
+    msIhO := false
+    msEvDn := true
+    if msOn and msBos
+        msLn.push(line.new(msSlI, msSlP, bar_index, msSlP, xloc = xloc.bar_index, color = msCD, width = 1))
+        msLb.push(label.new(bar_index, low, kD, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCD, size = size.tiny))
+
+// 5) Sweep-Extrem nachführen, LiQ markieren (Docht über dem Hoch bzw. unter dem Tief, Schluss zurück)
+if not na(msSwLE) and bar_index - msSwLB <= 60
+    msSwLE := math.min(msSwLE, low)
+if not na(msSwHE) and bar_index - msSwHB <= 60
+    msSwHE := math.max(msSwHE, high)
+if sUp
+    msShSw := true
+    msSwHB := bar_index
+    msSwHE := high
+    if msOn and msLiq
+        msLn.push(line.new(msShI, msShP, bar_index, msShP, xloc = xloc.bar_index, color = msCD, width = 1, style = line.style_dotted))
+        msLb.push(label.new(bar_index, high, "LiQ", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCD, size = size.tiny))
+if sDn
+    msSlSw := true
+    msSwLB := bar_index
+    msSwLE := low
+    if msOn and msLiq
+        msLn.push(line.new(msSlI, msSlP, bar_index, msSlP, xloc = xloc.bar_index, color = msCU, width = 1, style = line.style_dotted))
+        msLb.push(label.new(bar_index, low, "LiQ", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCU, size = size.tiny))
+
+// 6) Idm: der kleine Gegen-Swing wird geholt
+if msIlO and low < msIlP
+    msIlO := false
+    if msOn and msIdm
+        msLn.push(line.new(msIlI, msIlP, bar_index, msIlP, xloc = xloc.bar_index, color = msCU, width = 1, style = line.style_dotted))
+        msLb.push(label.new(bar_index, low, "Idm", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCU, size = size.tiny))
+if msIhO and high > msIhP
+    msIhO := false
+    if msOn and msIdm
+        msLn.push(line.new(msIhI, msIhP, bar_index, msIhP, xloc = xloc.bar_index, color = msCD, width = 1, style = line.style_dotted))
+        msLb.push(label.new(bar_index, high, "Idm", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCD, size = size.tiny))
+
+// Anzahl der Markierungen begrenzen (älteste verschwinden)
+while msLn.size() > msMark
+    msLn.shift().delete()
+    msLb.shift().delete()
+
+// 7) Liquidität, die geholt ist, ist kein Ziel mehr
+if msPhA.size() > 0
+    for k = msPhA.size() - 1 to 0
+        if high > msPhA.get(k)
+            msPhA.remove(k)
+if msPlA.size() > 0
+    for k = msPlA.size() - 1 to 0
+        if low < msPlA.get(k)
+            msPlA.remove(k)
+
+// 8) FvG: gefüllte oder zu alte entfernen, neue eintragen, je Richtung nur die letzten
+if fvD.size() > 0
+    for k = fvD.size() - 1 to 0
+        bool gFill = (fvD.get(k) == 1 and low <= fvB.get(k)) or (fvD.get(k) == -1 and high >= fvT.get(k))
+        if gFill or bar_index - fvI.get(k) > msFvgL
+            fvX.get(k).delete()
+            fvD.remove(k)
+            fvT.remove(k)
+            fvB.remove(k)
+            fvI.remove(k)
+            fvX.remove(k)
+if msFvg and bar_index >= 2
+    if low > high[2]
+        fvT.push(low)
+        fvB.push(high[2])
+        fvD.push(1)
+        fvI.push(bar_index - 2)
+        fvX.push(box.new(bar_index - 2, low, bar_index, high[2], xloc = xloc.bar_index, border_color = color(na), bgcolor = msCF))
+    else if high < low[2]
+        fvT.push(low[2])
+        fvB.push(high)
+        fvD.push(-1)
+        fvI.push(bar_index - 2)
+        fvX.push(box.new(bar_index - 2, low[2], bar_index, high, xloc = xloc.bar_index, border_color = color(na), bgcolor = msCF))
+    if fvD.size() > 0
+        int nU = 0
+        int nD = 0
+        for k = 0 to fvD.size() - 1
+            if fvD.get(k) == 1
+                nU := nU + 1
+            else
+                nD := nD + 1
+        if nU > msFvgN or nD > msFvgN
+            int dT = nU > msFvgN ? 1 : -1
+            for k = 0 to fvD.size() - 1
+                if fvD.get(k) == dT
+                    fvX.get(k).delete()
+                    fvD.remove(k)
+                    fvT.remove(k)
+                    fvB.remove(k)
+                    fvI.remove(k)
+                    fvX.remove(k)
+                    break
+if fvX.size() > 0
+    for k = 0 to fvX.size() - 1
+        fvX.get(k).set_right(bar_index)
+
+// 9) Einstieg, Teil 1: laufender Trade -> Stop oder Ziel?
+if tDr != 0
+    bool trLong = tDr == 1
+    tBT.set_right(bar_index)
+    tBS.set_right(bar_index)
+    if (trLong and low <= tSt) or (not trLong and high >= tSt)
+        tDr := 0
+        tLb := label.new(bar_index, trLong ? low : high, "Stop −1R", xloc = xloc.bar_index, yloc = yloc.price, style = trLong ? label.style_label_up : label.style_label_down, color = color(na), textcolor = color.new(msCL, 0), size = size.small)
+    else if (trLong and high >= tTg) or (not trLong and low <= tTg)
+        tDr := 0
+        tLb := label.new(bar_index, trLong ? high : low, "Ziel +" + str.tostring(tRR, "0.0") + "R", xloc = xloc.bar_index, yloc = yloc.price, style = trLong ? label.style_label_down : label.style_label_up, color = color(na), textcolor = color.new(msCW, 0), size = size.small)
+
+// 10) Einstieg, Teil 2: wartender Einstieg -> Stop vorher? Verfall? Rücksetzer erreicht -> Ziel prüfen
+if aDr != 0
+    bool arLong = aDr == 1
+    if (arLong and low <= aSt) or (not arLong and high >= aSt)
+        aDr := 0
+    else if bar_index - aB0 > msExp
+        aDr := 0
+    else if (arLong and low <= aEn) or (not arLong and high >= aEn)
+        float tg = na
+        if arLong
+            if msPhA.size() > 0
+                for k = 0 to msPhA.size() - 1
+                    float pv = msPhA.get(k)
+                    if pv > aEn and (na(tg) or pv < tg)
+                        tg := pv
+        else
+            if msPlA.size() > 0
+                for k = 0 to msPlA.size() - 1
+                    float pw = msPlA.get(k)
+                    if pw < aEn and (na(tg) or pw > tg)
+                        tg := pw
+        float rsk = math.abs(aEn - aSt)
+        float rwd = na(tg) ? na : math.abs(tg - aEn)
+        int dOld = aDr
+        aDr := 0
+        if not na(tg) and rsk > 0 and rwd / rsk >= msRR
+            tDr := dOld
+            tEn := aEn
+            tSt := aSt
+            tTg := tg
+            tRR := rwd / rsk
+            if not na(tBT)
+                tBT.delete()
+            if not na(tBS)
+                tBS.delete()
+            if not na(tLb)
+                tLb.delete()
+            tBT := box.new(bar_index, math.max(aEn, tg), bar_index, math.min(aEn, tg), xloc = xloc.bar_index, border_color = color.new(msCW, 0), bgcolor = msCW)
+            tBS := box.new(bar_index, math.max(aEn, aSt), bar_index, math.min(aEn, aSt), xloc = xloc.bar_index, border_color = color.new(msCL, 0), bgcolor = msCL)
+            msAlL := arLong
+            msAlS := not arLong
+
+// 11) Einstieg, Teil 3: neuer wartender Einstieg nach einem Strukturbruch
+if msSet and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
+    int cD = msEvUp ? 1 : -1
+    int swB = cD == 1 ? msSwLB : msSwHB
+    bool swRec = swB >= bar_index - 30
+    if swRec or not msSwR
+        int zS = swRec ? swB : bar_index - 30
+        float cE = na
+        // größte Lücke der Verdrängung nach dem Sweep (Mini-Lücken unter 0,3 ATR zählen nicht, wie im Worker)
+        if fvD.size() > 0
+            float cSz = 0.0
+            for k = 0 to fvD.size() - 1
+                float gSz = fvT.get(k) - fvB.get(k)
+                if fvD.get(k) == cD and fvI.get(k) >= zS and gSz >= 0.3 * msAtr and gSz > cSz
+                    cSz := gSz
+                    cE := (fvT.get(k) + fvB.get(k)) / 2
+        if na(cE)
+            for j = 1 to 10
+                if bar_index - j >= zS and ((cD == 1 and close[j] < open[j]) or (cD == -1 and close[j] > open[j]))
+                    cE := cD == 1 ? high[j] : low[j]
+                    break
+        float cB = swRec ? (cD == 1 ? msSwLE : msSwHE) : (cD == 1 ? msSlP : msShP)
+        float cS = cD == 1 ? cB - msBuf * msAtr : cB + msBuf * msAtr
+        if not na(cE) and not na(cS)
+            bool cSide = cD == 1 ? (cS < cE and cE < close) : (cS > cE and cE > close)
+            if cSide
+                aDr := cD
+                aEn := cE
+                aSt := cS
+                aB0 := bar_index
+
+alertcondition(msAlL, "TC Einstieg Long erreicht", "Marktstruktur: Long-Einstieg erreicht. Stop und Ziel stehen in der Box.")
+alertcondition(msAlS, "TC Einstieg Short erreicht", "Marktstruktur: Short-Einstieg erreicht. Stop und Ziel stehen in der Box.")
