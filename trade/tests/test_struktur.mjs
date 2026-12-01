@@ -332,8 +332,7 @@ export function randomBars(seed, n = 600) {
   return bars;
 }
 
-function invariants(bars, o, RR = 2) {
-  const L = 3;
+function invariants(bars, o, RR = 2, L = 3, maxF = 2) {
   for (const e of o.events) {
     if (e.dir === 1) {
       assert.ok(bars[e.bar].c > e.level, 'Bruch nach oben: Schluss über dem Level');
@@ -363,15 +362,15 @@ function invariants(bars, o, RR = 2) {
     else assert.ok(lg ? xc.h >= t.target : xc.l <= t.target, 'Gewinn: Ziel getroffen');
   }
   for (let k = 1; k < o.trades.length; k++) assert.ok(o.trades[k].bar > o.trades[k - 1].close, 'keine überlappenden Trades');
-  assert.ok(o.maxFvgOpen <= 2, 'FvG je Richtung höchstens 2 offen');
+  assert.ok(o.maxFvgOpen <= maxF, `FvG je Richtung höchstens ${maxF} offen`);
 }
 
-check('K: Zufallsläufe (200 Serien x 600 Kerzen): alle Prüfungen gelten', () => {
+check('K: Zufallsläufe (200 Serien x 600 Kerzen, Voll und Sauber): alle Prüfungen gelten', () => {
   let events = 0, sweeps = 0, trades = 0, setups = 0;
-  for (let seed = 1; seed <= 200; seed++) {
+  for (let seed = 1; seed <= 200; seed++) for (const cf of [{ piv: 3, fvgN: 2 }, { piv: 5, fvgN: 1 }]) {
     const bars = randomBars(seed);
-    const o = runStructure(bars);
-    invariants(bars, o);
+    const o = runStructure(bars, cf);
+    invariants(bars, o, 2, cf.piv, cf.fvgN);
     events += o.events.length; sweeps += o.sweeps.length; trades += o.trades.length; setups += o.setups.length;
   }
   assert.ok(events > 500 && sweeps > 200, 'Zufallsläufe haben genug Ereignisse');

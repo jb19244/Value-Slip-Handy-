@@ -6,6 +6,13 @@
 indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Levels", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500, max_bars_back = 600)
 
 // =====================================================================
+// 0 · DARSTELLUNG
+// =====================================================================
+grpV   = "0 · Darstellung"
+vMode  = input.string("Sauber", "Darstellung", options = ["Sauber", "Voll"], group = grpV, tooltip = "Sauber: nur das Wichtige. Opens Tag/Woche/Monat, nur die letzte Session je Markt als Rahmen ohne Füllung, höchstens 4 Equal Highs/Lows je Seite, keine Kerzenzahlen, größere Swings (mind. 5), kein Idm, 1 FvG je Richtung, höchstens 10 Markierungen.\nVoll: alles genau nach deinen Einstellungen unten.")
+vClean = vMode == "Sauber"
+
+// =====================================================================
 // 1 · EQUAL HIGHS UND EQUAL LOWS
 // =====================================================================
 grpE = "1 · Equal Highs / Equal Lows"
@@ -25,7 +32,7 @@ eqSty = eqStyS == "Durchgezogen" ? line.style_solid : eqStyS == "Gestrichelt" ? 
 atr14 = ta.atr(14)
 ph    = ta.pivothigh(high, eqPiv, eqPiv)
 pl    = ta.pivotlow(low, eqPiv, eqPiv)
-EQ_MAX = 60
+EQ_MAX = vClean ? 4 : 60
 
 type EqSide
     bool         isHigh
@@ -161,8 +168,8 @@ var Lvl lvY = Lvl.new()
 lvD.runOpen(chD, oD, "D",   cD, "Daily Open")
 lvW.runOpen(chW, oW, "W",   cW, "Weekly Open")
 lvM.runOpen(chM, oM, "M",   cM, "Monthly Open")
-lvQ.runOpen(chQ, oQ, "3M",  cQ, "3M Open")
-lvY.runOpen(chY, oY, "12M", cY, "Yearly Open")
+lvQ.runOpen(chQ, oQ and not vClean, "3M",  cQ, "3M Open")
+lvY.runOpen(chY, oY and not vClean, "12M", cY, "Yearly Open")
 
 // =====================================================================
 // 3 · SESSIONS (Ranges, deutsche Zeit)
@@ -194,9 +201,9 @@ method runSess(Sess s, bool show, string sess, color col, string name) =>
         if inS and not inS[1]
             s.hi := high
             s.lo := low
-            s.bx := box.new(bar_index, high, bar_index, low, border_color = bc, border_width = 1, bgcolor = col, text = sTxt ? name : "", text_color = bc, text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
+            s.bx := box.new(bar_index, high, bar_index, low, border_color = bc, border_width = 1, bgcolor = vClean ? color(na) : col, text = sTxt ? name : "", text_color = bc, text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
             s.all.push(s.bx)
-            if s.all.size() > sDays
+            if s.all.size() > (vClean ? 1 : sDays)
                 s.all.shift().delete()
         else if inS and not na(s.bx)
             s.hi := math.max(s.hi, high)
@@ -305,7 +312,7 @@ else
         cDir := 0
 
 var array<label> cLbs = array.new<label>()
-if cOn and cnt > 0 and bar_index > last_bar_index - cKeep
+if cOn and not vClean and cnt > 0 and bar_index > last_bar_index - cKeep
     cLbs.push(label.new(bar_index, low, str.tostring(cnt), xloc = xloc.bar_index, yloc = yloc.belowbar, style = label.style_none, textcolor = cDir == 1 ? tUp : tDn, size = cSiz))
     if cLbs.size() > cKeep
         cLbs.shift().delete()
@@ -337,8 +344,11 @@ msCW   = input.color(color.new(#00C853, 70), "Einstieg: Ziel / Stop", inline = "
 msCL   = input.color(color.new(#FF1744, 70), "", inline = "mx", group = grpM)
 
 msAtr = ta.atr(14)
-msPh  = ta.pivothigh(high, msPiv, msPiv)
-msPl  = ta.pivotlow(low, msPiv, msPiv)
+msPivE  = vClean ? math.max(msPiv, 5) : msPiv
+msFvgNe = vClean ? 1 : msFvgN
+msMarkE = vClean ? math.min(msMark, 10) : msMark
+msPh  = ta.pivothigh(high, msPivE, msPivE)
+msPl  = ta.pivotlow(low, msPivE, msPivE)
 msPh1 = ta.pivothigh(high, 1, 1)
 msPl1 = ta.pivotlow(low, 1, 1)
 
@@ -396,7 +406,7 @@ msAlS  := false
 // 1) Swings bestätigen (Referenz für Bos, MSs und LiQ)
 if not na(msPh)
     msShP := msPh
-    msShI := bar_index - msPiv
+    msShI := bar_index - msPivE
     msShO := true
     msShSw := false
     msPhA.push(msPh)
@@ -404,7 +414,7 @@ if not na(msPh)
         msPhA.shift()
 if not na(msPl)
     msSlP := msPl
-    msSlI := bar_index - msPiv
+    msSlI := bar_index - msPivE
     msSlO := true
     msSlSw := false
     msPlA.push(msPl)
@@ -472,17 +482,17 @@ if sDn
 // 6) Idm: der kleine Gegen-Swing wird geholt
 if msIlO and low < msIlP
     msIlO := false
-    if msOn and msIdm
+    if msOn and msIdm and not vClean
         msLn.push(line.new(msIlI, msIlP, bar_index, msIlP, xloc = xloc.bar_index, color = msCU, width = 1, style = line.style_dotted))
         msLb.push(label.new(bar_index, low, "Idm", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCU, size = size.tiny))
 if msIhO and high > msIhP
     msIhO := false
-    if msOn and msIdm
+    if msOn and msIdm and not vClean
         msLn.push(line.new(msIhI, msIhP, bar_index, msIhP, xloc = xloc.bar_index, color = msCD, width = 1, style = line.style_dotted))
         msLb.push(label.new(bar_index, high, "Idm", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCD, size = size.tiny))
 
 // Anzahl der Markierungen begrenzen (älteste verschwinden)
-while msLn.size() > msMark
+while msLn.size() > msMarkE
     msLn.shift().delete()
     msLb.shift().delete()
 
@@ -528,8 +538,8 @@ if msFvg and bar_index >= 2
                 nU := nU + 1
             else
                 nD := nD + 1
-        if nU > msFvgN or nD > msFvgN
-            int dT = nU > msFvgN ? 1 : -1
+        if nU > msFvgNe or nD > msFvgNe
+            int dT = nU > msFvgNe ? 1 : -1
             for k = 0 to fvD.size() - 1
                 if fvD.get(k) == dT
                     fvX.get(k).delete()
