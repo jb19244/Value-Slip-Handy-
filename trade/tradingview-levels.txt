@@ -9,8 +9,11 @@ indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Level
 // 0 · DARSTELLUNG
 // =====================================================================
 grpV   = "0 · Darstellung"
-vMode  = input.string("Sauber", "Darstellung", options = ["Sauber", "Voll"], group = grpV, tooltip = "Sauber: nur das Wichtige. Opens Tag/Woche/Monat, nur die letzte Session je Markt als Rahmen ohne Füllung, höchstens 4 Equal Highs/Lows je Seite, keine Kerzenzahlen, größere Swings (mind. 5), kein Idm, 1 FvG je Richtung, höchstens 10 Markierungen.\nVoll: alles genau nach deinen Einstellungen unten.")
+vMode  = input.string("Sauber", "Darstellung", options = ["Sauber", "Voll"], group = grpV, tooltip = "Sauber: nur das Wichtige. Opens Tag/Woche/Monat, höchstens 4 Equal Highs/Lows je Seite, keine Kerzenzahlen, kein Idm, 1 FvG je Richtung, höchstens 10 Markierungen.\nVoll: alles genau nach deinen Einstellungen unten.")
 vClean = vMode == "Sauber"
+vAuto  = input.bool(true, "Swing-Längen automatisch an die Zeiteinheit anpassen", group = grpV, tooltip = "Kerzen links und rechts eines Swings: 1–2 Min 8 · 5 Min 6 · 15 Min 5 · 1 Std 4 · 4 Std 3 · Tag und größer 2. Gilt für Equal Highs/Lows, Bos/MSs, LiQ und die Liquiditäts-Karte. Idm nutzt ein Drittel davon. Aus = die Werte in den Abschnitten unten.")
+tfSec  = timeframe.in_seconds()
+autoLen = tfSec <= 120 ? 8 : tfSec <= 300 ? 6 : tfSec <= 900 ? 5 : tfSec <= 3600 ? 4 : tfSec <= 14400 ? 3 : 2
 
 // =====================================================================
 // 1 · EQUAL HIGHS UND EQUAL LOWS
@@ -22,6 +25,7 @@ eqlOn   = input.bool(true, "Equal Lows",  inline = "el", group = grpE)
 eqlCol  = input.color(color.new(#00E676, 0), "", inline = "el", group = grpE)
 eqLen   = input.int(200, "Lookback-Länge", minval = 10, maxval = 500, group = grpE, tooltip = "Wie viele Kerzen zurück nach einem gleich hohen Hoch (gleich tiefen Tief) gesucht wird.")
 eqPiv   = input.int(3, "Pivot-Länge", minval = 1, maxval = 20, group = grpE, tooltip = "Ein Hoch zählt, wenn links und rechts so viele Kerzen tiefer liegen (beim Tief: höher). Bestätigt wird es erst nach dieser Anzahl Kerzen.")
+eqPivE  = vAuto ? autoLen : eqPiv
 eqTol   = input.float(0.1, "Toleranz (× ATR 14)", minval = 0.0, step = 0.05, group = grpE, tooltip = "Wie nah zwei Hochs/Tiefs beieinander liegen müssen. 0,1 = ein Zehntel der durchschnittlichen Kerzenspanne.")
 eqW     = input.int(2, "Linienbreite", minval = 1, maxval = 5, group = grpE)
 eqStyS  = input.string("Durchgezogen", "Linienstil", options = ["Durchgezogen", "Gestrichelt", "Gepunktet"], group = grpE)
@@ -30,8 +34,8 @@ eqDel   = input.bool(true, "Entfernen, wenn die Liquidität geholt wurde", group
 
 eqSty = eqStyS == "Durchgezogen" ? line.style_solid : eqStyS == "Gestrichelt" ? line.style_dashed : line.style_dotted
 atr14 = ta.atr(14)
-ph    = ta.pivothigh(high, eqPiv, eqPiv)
-pl    = ta.pivotlow(low, eqPiv, eqPiv)
+ph    = ta.pivothigh(high, eqPivE, eqPivE)
+pl    = ta.pivotlow(low, eqPivE, eqPivE)
 EQ_MAX = vClean ? 4 : 60
 
 type EqSide
@@ -49,8 +53,8 @@ eqNew(bool isHigh) =>
 // neues bestaetigtes Pivot pruefen: gleiches Hoch/Tief im Lookback, ohne hoeheres Hoch (tieferes Tief) dazwischen
 method addPivot(EqSide s, float pv, bool show, color col) =>
     if show and not na(pv)
-        int   idx = bar_index - eqPiv
-        float tol = nz(atr14[eqPiv]) * eqTol
+        int   idx = bar_index - eqPivE
+        float tol = nz(atr14[eqPivE]) * eqTol
         while s.pivI.size() > 0 and idx - s.pivI.first() > eqLen
             s.pivI.shift()
             s.pivP.shift()
@@ -62,8 +66,8 @@ method addPivot(EqSide s, float pv, bool show, color col) =>
                 float ext = s.isHigh ? math.max(p, pv) : math.min(p, pv)
                 bool  blocked = false
                 int   kEnd = bar_index - pi - 1
-                if kEnd >= eqPiv + 1
-                    for k = eqPiv + 1 to kEnd
+                if kEnd >= eqPivE + 1
+                    for k = eqPivE + 1 to kEnd
                         if s.isHigh ? high[k] > ext + tol : low[k] < ext - tol
                             blocked := true
                             break
@@ -89,7 +93,7 @@ method sweep(EqSide s) =>
     if n > 0
         for j = n - 1 to 0
             float lv    = s.lvs.get(j)
-            bool  swept = eqDel and bar_index > s.xs.get(j) + eqPiv and (s.isHigh ? high > lv : low < lv)
+            bool  swept = eqDel and bar_index > s.xs.get(j) + eqPivE and (s.isHigh ? high > lv : low < lv)
             bool  old   = bar_index - s.xs.get(j) > eqLen
             if swept or old
                 s.lns.remove(j).delete()
@@ -187,6 +191,7 @@ tN   = input.session("1530-2200", "", inline = "n", group = grpS)
 kN   = input.color(color.new(#EF5350, 85), "", inline = "n", group = grpS)
 sDays = input.int(5, "Wie viele Tage zurück", minval = 1, maxval = 60, group = grpS)
 sTxt  = input.bool(true, "Name im Kasten", group = grpS)
+sStyle = input.string("Leiste unten", "Darstellung", options = ["Leiste unten", "Kasten", "Aus"], group = grpS, tooltip = "Leiste unten: schmale Farbleiste am unteren Rand, nichts verdeckt die Kerzen. Hoch und Tief jeder Session erscheinen als Liquidität (Abschnitt 7), solange sie nicht geholt sind.\nKasten: Session-Range als Rahmen.")
 
 type Sess
     box        bx  = na
@@ -197,7 +202,7 @@ type Sess
 method runSess(Sess s, bool show, string sess, color col, string name) =>
     bool inS = not na(time(timeframe.period, sess, TZ))
     color bc = color.new(col, 30)
-    if show and timeframe.isintraday
+    if show and timeframe.isintraday and sStyle == "Kasten"
         if inS and not inS[1]
             s.hi := high
             s.lo := low
@@ -219,6 +224,53 @@ var Sess seN = Sess.new(all = array.new<box>())
 seA.runSess(sA, tA, kA, "Asia")
 seL.runSess(sL, tL, kL, "London")
 seN.runSess(sN, tN, kN, "New York")
+
+// Session-Hoch/-Tief merken (für die Liquiditäts-Karte) und Leiste unten
+inA = not na(time(timeframe.period, tA, TZ))
+inL = not na(time(timeframe.period, tL, TZ))
+inN = not na(time(timeframe.period, tN, TZ))
+
+type SLiq
+    float hi  = na
+    float lo  = na
+    int   i0  = na
+    float cHi = na
+    float cLo = na
+    int   cI  = na
+    bool  hiTaken = true
+    bool  loTaken = true
+
+method trackSess(SLiq s, bool inS, bool inPrev) =>
+    if inS and not inPrev
+        s.hi := high
+        s.lo := low
+        s.i0 := bar_index
+    else if inS and not na(s.hi)
+        s.hi := math.max(s.hi, high)
+        s.lo := math.min(s.lo, low)
+    if not na(s.cHi)
+        if high > s.cHi
+            s.hiTaken := true
+        if low < s.cLo
+            s.loTaken := true
+    if not inS and inPrev and not na(s.hi)
+        s.cHi := s.hi
+        s.cLo := s.lo
+        s.cI  := s.i0
+        s.hiTaken := false
+        s.loTaken := false
+    s
+
+var SLiq slA = SLiq.new()
+var SLiq slL = SLiq.new()
+var SLiq slN = SLiq.new()
+if timeframe.isintraday
+    slA.trackSess(inA, inA[1])
+    slL.trackSess(inL, inL[1])
+    slN.trackSess(inN, inN[1])
+
+sBarCol = inN and sN ? color.new(kN, 0) : inL and sL ? color.new(kL, 0) : inA and sA ? color.new(kA, 0) : color(na)
+plotshape(sStyle == "Leiste unten" and timeframe.isintraday and ((inA and sA) or (inL and sL) or (inN and sN)), "Session-Leiste", shape.square, location.bottom, sBarCol, size = size.tiny, display = display.pane)
 
 // =====================================================================
 // 4 · TREND-TABELLE (mehrere Zeiteinheiten)
@@ -261,7 +313,7 @@ trCol(int t) =>
 
 tPos = tPosS == "Oben rechts" ? position.top_right : tPosS == "Oben links" ? position.top_left : tPosS == "Unten rechts" ? position.bottom_right : tPosS == "Unten links" ? position.bottom_left : position.middle_right
 tSiz = tSizS == "Winzig" ? size.tiny : tSizS == "Klein" ? size.small : size.normal
-var table tTab = table.new(tPos, 2, 8, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
+var table tTab = table.new(tPos, 2, 9, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
 
 setRow(int r, string name, int t, bool lower) =>
     tTab.cell(0, r, name, text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
@@ -281,7 +333,7 @@ if barstate.islast
         setRow(6, tfName(tf6), tr6, lowerTf(tf6))
         setRow(7, "Chart (" + tfName(timeframe.period) + ")", trChart, false)
     else
-        tTab.clear(0, 0, 1, 7)
+        tTab.clear(0, 0, 1, 8)
 
 // =====================================================================
 // 5 · TRENDKERZEN ZÄHLEN (Zahl unter der Kerze)
@@ -344,13 +396,14 @@ msCW   = input.color(color.new(#00C853, 70), "Einstieg: Ziel / Stop", inline = "
 msCL   = input.color(color.new(#FF1744, 70), "", inline = "mx", group = grpM)
 
 msAtr = ta.atr(14)
-msPivE  = vClean ? math.max(msPiv, 5) : msPiv
+msPivE  = vAuto ? autoLen : msPiv
+msIdmL  = math.max(1, math.round(msPivE / 3.0))
 msFvgNe = vClean ? 1 : msFvgN
 msMarkE = vClean ? math.min(msMark, 10) : msMark
 msPh  = ta.pivothigh(high, msPivE, msPivE)
 msPl  = ta.pivotlow(low, msPivE, msPivE)
-msPh1 = ta.pivothigh(high, 1, 1)
-msPl1 = ta.pivotlow(low, 1, 1)
+msPh1 = ta.pivothigh(high, msIdmL, msIdmL)
+msPl1 = ta.pivotlow(low, msIdmL, msIdmL)
 
 // Zustand, der von Kerze zu Kerze erhalten bleibt
 var float msShP = na
@@ -374,6 +427,8 @@ var int   msSwHB = -1000
 var float msSwHE = na
 var array<float> msPhA = array.new<float>()
 var array<float> msPlA = array.new<float>()
+var array<int>   msPhX = array.new<int>()
+var array<int>   msPlX = array.new<int>()
 var array<line>  msLn  = array.new<line>()
 var array<label> msLb  = array.new<label>()
 var array<float> fvT = array.new<float>()
@@ -410,25 +465,29 @@ if not na(msPh)
     msShO := true
     msShSw := false
     msPhA.push(msPh)
+    msPhX.push(bar_index - msPivE)
     if msPhA.size() > 40
         msPhA.shift()
+        msPhX.shift()
 if not na(msPl)
     msSlP := msPl
     msSlI := bar_index - msPivE
     msSlO := true
     msSlSw := false
     msPlA.push(msPl)
+    msPlX.push(bar_index - msPivE)
     if msPlA.size() > 40
         msPlA.shift()
+        msPlX.shift()
 
 // 2) Idm-Kandidaten: kleine Swings innerhalb der laufenden Bewegung
 if not na(msPl1) and not na(msSlP) and msTr == 1 and msPl1 > msSlP
     msIlP := msPl1
-    msIlI := bar_index - 1
+    msIlI := bar_index - msIdmL
     msIlO := true
 if not na(msPh1) and not na(msShP) and msTr == -1 and msPh1 < msShP
     msIhP := msPh1
-    msIhI := bar_index - 1
+    msIhI := bar_index - msIdmL
     msIhO := true
 
 // 3) Bruch und Sweep (vor den Änderungen dieser Kerze ermittelt)
@@ -501,10 +560,12 @@ if msPhA.size() > 0
     for k = msPhA.size() - 1 to 0
         if high > msPhA.get(k)
             msPhA.remove(k)
+            msPhX.remove(k)
 if msPlA.size() > 0
     for k = msPlA.size() - 1 to 0
         if low < msPlA.get(k)
             msPlA.remove(k)
+            msPlX.remove(k)
 
 // 8) FvG: gefüllte oder zu alte entfernen, neue eintragen, je Richtung nur die letzten
 if fvD.size() > 0
@@ -640,3 +701,119 @@ if msSet and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
 
 alertcondition(msAlL, "TC Einstieg Long erreicht", "Marktstruktur: Long-Einstieg erreicht. Stop und Ziel stehen in der Box.")
 alertcondition(msAlS, "TC Einstieg Short erreicht", "Marktstruktur: Short-Einstieg erreicht. Stop und Ziel stehen in der Box.")
+
+// Struktur-Richtung aus Bos/MSs in der Trend-Tabelle
+if barstate.islast and tOn
+    tTab.cell(0, 8, "Struktur (Bos/MSs)", text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
+    tTab.cell(1, 8, msTr == 1 ? "▲ Aufwärts" : msTr == -1 ? "▼ Abwärts" : "► noch offen", text_color = msTr == 1 ? tUp : msTr == -1 ? tDn : tSw, text_size = tSiz, text_halign = text.align_left)
+
+// =====================================================================
+// 7 · LIQUIDITÄT: wo noch Orders liegen (nicht geholte Hochs und Tiefs)
+// =====================================================================
+grpQ = "7 · Liquidität"
+lqOn = input.bool(true, "Offene Liquidität über und unter dem Kurs", group = grpQ, tooltip = "Nicht geholte Swing-Hochs/-Tiefs, Vortag (PDH/PDL), Vorwoche (PWH/PWL) und die letzten Sessions. Über dem Kurs = Buy-Side-Liquidität (BSL, Stops der Shorts), darunter = Sell-Side (SSL, Stops der Longs). Ein Level verschwindet, sobald der Kurs es holt.")
+lqN  = input.int(3, "Je Seite die nächsten …", minval = 1, maxval = 8, group = grpQ)
+lqCU = input.color(color.new(#FFA726, 0), "Farben: BSL (oben) / SSL (unten)", inline = "lq", group = grpQ)
+lqCD = input.color(color.new(#29B6F6, 0), "", inline = "lq", group = grpQ)
+
+[pdh, pdl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+[pwh, pwl] = request.security(syminfo.tickerid, "W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+var float dHi = na
+var float dLo = na
+var int   dI0 = na
+var float wHi = na
+var float wLo = na
+var int   wI0 = na
+if chD or na(dHi)
+    dHi := high
+    dLo := low
+    dI0 := bar_index
+else
+    dHi := math.max(dHi, high)
+    dLo := math.min(dLo, low)
+if chW or na(wHi)
+    wHi := high
+    wLo := low
+    wI0 := bar_index
+else
+    wHi := math.max(wHi, high)
+    wLo := math.min(wLo, low)
+
+// Kandidat eintragen; liegt schon einer fast auf demselben Preis, wird nur der Name ergänzt
+lqAdd(array<float> P, array<int> X, array<string> T, float p, int x, string t, float tol) =>
+    int hit = -1
+    if P.size() > 0
+        for k = 0 to P.size() - 1
+            if math.abs(P.get(k) - p) <= tol
+                hit := k
+                break
+    if hit >= 0
+        T.set(hit, T.get(hit) + " + " + t)
+        X.set(hit, math.min(X.get(hit), x))
+    else
+        P.push(p)
+        X.push(x)
+        T.push(t)
+    hit
+
+var array<line>  lqLn = array.new<line>()
+var array<label> lqLb = array.new<label>()
+if barstate.islast
+    while lqLn.size() > 0
+        lqLn.pop().delete()
+    while lqLb.size() > 0
+        lqLb.pop().delete()
+    if lqOn
+        array<float>  lqP = array.new<float>()
+        array<int>    lqX = array.new<int>()
+        array<string> lqT = array.new<string>()
+        float lqTol = nz(msAtr, 0.0) * 0.15
+        if timeframe.in_seconds() < 86400
+            if not na(pdh) and dHi <= pdh
+                lqAdd(lqP, lqX, lqT, pdh, dI0, "PDH", lqTol)
+            if not na(pdl) and dLo >= pdl
+                lqAdd(lqP, lqX, lqT, pdl, dI0, "PDL", lqTol)
+        if timeframe.in_seconds() < 604800
+            if not na(pwh) and wHi <= pwh
+                lqAdd(lqP, lqX, lqT, pwh, wI0, "PWH", lqTol)
+            if not na(pwl) and wLo >= pwl
+                lqAdd(lqP, lqX, lqT, pwl, wI0, "PWL", lqTol)
+        if timeframe.isintraday
+            if sA and not na(slA.cHi) and not slA.hiTaken
+                lqAdd(lqP, lqX, lqT, slA.cHi, slA.cI, "Asia H", lqTol)
+            if sA and not na(slA.cLo) and not slA.loTaken
+                lqAdd(lqP, lqX, lqT, slA.cLo, slA.cI, "Asia L", lqTol)
+            if sL and not na(slL.cHi) and not slL.hiTaken
+                lqAdd(lqP, lqX, lqT, slL.cHi, slL.cI, "London H", lqTol)
+            if sL and not na(slL.cLo) and not slL.loTaken
+                lqAdd(lqP, lqX, lqT, slL.cLo, slL.cI, "London L", lqTol)
+            if sN and not na(slN.cHi) and not slN.hiTaken
+                lqAdd(lqP, lqX, lqT, slN.cHi, slN.cI, "NY H", lqTol)
+            if sN and not na(slN.cLo) and not slN.loTaken
+                lqAdd(lqP, lqX, lqT, slN.cLo, slN.cI, "NY L", lqTol)
+        if msPhA.size() > 0
+            for k = 0 to msPhA.size() - 1
+                lqAdd(lqP, lqX, lqT, msPhA.get(k), msPhX.get(k), "Swing", lqTol)
+        if msPlA.size() > 0
+            for k = 0 to msPlA.size() - 1
+                lqAdd(lqP, lqX, lqT, msPlA.get(k), msPlX.get(k), "Swing", lqTol)
+        if lqP.size() > 0
+            array<bool> lqU = array.new<bool>(lqP.size(), false)
+            for sd = 0 to 1
+                bool above = sd == 0
+                for r = 1 to lqN
+                    int   best = -1
+                    float bd   = na
+                    for k = 0 to lqP.size() - 1
+                        float pk = lqP.get(k)
+                        if (above ? pk > close : pk < close) and not lqU.get(k)
+                            float dk = math.abs(pk - close)
+                            if na(bd) or dk < bd
+                                bd := dk
+                                best := k
+                    if best >= 0
+                        lqU.set(best, true)
+                        color lc = above ? lqCU : lqCD
+                        float lp = lqP.get(best)
+                        lqLn.push(line.new(lqX.get(best), lp, bar_index + 8, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
+                        lqLb.push(label.new(bar_index + 8, lp, (above ? "BSL  " : "SSL  ") + lqT.get(best) + "  " + str.tostring(lp, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lc, size = size.small))

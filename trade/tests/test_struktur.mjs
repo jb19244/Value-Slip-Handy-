@@ -21,7 +21,7 @@ export function atr(bars, len = 14) {
 
 export function runStructure(bars, opt = {}) {
   const L = opt.piv ?? 3, FVGN = opt.fvgN ?? 2, FVGL = opt.fvgL ?? 80, BUF = opt.buf ?? 0.1;
-  const RR = opt.rr ?? 2, EXP = opt.exp ?? 30, SWREQ = opt.sweepReq ?? true, SET = opt.set ?? true;
+  const IL = opt.idmL ?? 1, RR = opt.rr ?? 2, EXP = opt.exp ?? 30, SWREQ = opt.sweepReq ?? true, SET = opt.set ?? true;
   const n = bars.length, A = atr(bars);
   // Pivot-Regel: links strikt niedriger, rechts nicht hoeher (Hoch); spiegelbildlich beim Tief
   const isPH = (j, k) => {
@@ -54,10 +54,10 @@ export function runStructure(bars, opt = {}) {
     if (i - L >= 0 && isPL(i - L, L)) { slP = bars[i - L].l; slI = i - L; slO = true; slSw = false; plA.push(slP); if (plA.length > 40) plA.shift(); }
 
     // 2) Idm-Kandidaten (Pivot-Laenge 1)
-    const p1h = (i - 1 >= 1 && isPH(i - 1, 1)) ? bars[i - 1].h : NaN;
-    const p1l = (i - 1 >= 1 && isPL(i - 1, 1)) ? bars[i - 1].l : NaN;
-    if (!isNaN(p1l) && !isNaN(slP) && tr === 1 && p1l > slP) { ilP = p1l; ilI = i - 1; ilO = true; }
-    if (!isNaN(p1h) && !isNaN(shP) && tr === -1 && p1h < shP) { ihP = p1h; ihI = i - 1; ihO = true; }
+    const p1h = (i - IL >= IL && isPH(i - IL, IL)) ? bars[i - IL].h : NaN;
+    const p1l = (i - IL >= IL && isPL(i - IL, IL)) ? bars[i - IL].l : NaN;
+    if (!isNaN(p1l) && !isNaN(slP) && tr === 1 && p1l > slP) { ilP = p1l; ilI = i - IL; ilO = true; }
+    if (!isNaN(p1h) && !isNaN(shP) && tr === -1 && p1h < shP) { ihP = p1h; ihI = i - IL; ihO = true; }
 
     // 3) Bruch und Sweep (vor den Aenderungen dieser Kerze)
     const bUp = shO && c.c > shP;
@@ -367,7 +367,7 @@ function invariants(bars, o, RR = 2, L = 3, maxF = 2) {
 
 check('K: Zufallsläufe (200 Serien x 600 Kerzen, Voll und Sauber): alle Prüfungen gelten', () => {
   let events = 0, sweeps = 0, trades = 0, setups = 0;
-  for (let seed = 1; seed <= 200; seed++) for (const cf of [{ piv: 3, fvgN: 2 }, { piv: 5, fvgN: 1 }]) {
+  for (let seed = 1; seed <= 200; seed++) for (const cf of [{ piv: 3, fvgN: 2 }, { piv: 5, fvgN: 1, idmL: 2 }, { piv: 8, fvgN: 1, idmL: 3 }, { piv: 2, fvgN: 1, idmL: 1 }]) {
     const bars = randomBars(seed);
     const o = runStructure(bars, cf);
     invariants(bars, o, 2, cf.piv, cf.fvgN);
