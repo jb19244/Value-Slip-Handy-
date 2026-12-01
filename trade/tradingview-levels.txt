@@ -9,8 +9,9 @@ indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Level
 // 0 · DARSTELLUNG
 // =====================================================================
 grpV   = "0 · Darstellung"
-vMode  = input.string("Sauber", "Darstellung", options = ["Sauber", "Voll"], group = grpV, tooltip = "Sauber: nur das Wichtige. Opens Tag/Woche/Monat, höchstens 4 Equal Highs/Lows je Seite, keine Kerzenzahlen, kein Idm, 1 FvG je Richtung, höchstens 10 Markierungen.\nVoll: alles genau nach deinen Einstellungen unten.")
-vClean = vMode == "Sauber"
+vMode  = input.string("Desk", "Darstellung", options = ["Desk", "Sauber", "Voll"], group = grpV, tooltip = "Desk: wie an einem professionellen Handelstisch. Nur Referenz-Level: VWAP, Vortag (Hoch, Tief, Schluss), Opens Tag/Woche/Monat, Session-Leiste und offene Liquidität. Struktur wird im Hintergrund berechnet (Tabelle, Liquidität), aber nicht beschriftet.\nSauber: zusätzlich Bos/MSs, LiQ, 1 FvG je Richtung und Einstiegs-Box, höchstens 4 Equal Highs/Lows, kein Idm, keine Kerzenzahlen.\nVoll: alles nach deinen Einstellungen unten.")
+vDesk  = vMode == "Desk"
+vClean = vMode != "Voll"
 vAuto  = input.bool(true, "Swing-Längen automatisch an die Zeiteinheit anpassen", group = grpV, tooltip = "Kerzen links und rechts eines Swings: 1–2 Min 8 · 5 Min 6 · 15 Min 5 · 1 Std 4 · 4 Std 3 · Tag und größer 2. Gilt für Equal Highs/Lows, Bos/MSs, LiQ und die Liquiditäts-Karte. Idm nutzt ein Drittel davon. Aus = die Werte in den Abschnitten unten.")
 tfSec  = timeframe.in_seconds()
 autoLen = tfSec <= 120 ? 8 : tfSec <= 300 ? 6 : tfSec <= 900 ? 5 : tfSec <= 3600 ? 4 : tfSec <= 14400 ? 3 : 2
@@ -113,8 +114,8 @@ method sweep(EqSide s) =>
 
 var EqSide eqH = eqNew(true)
 var EqSide eqL = eqNew(false)
-eqH.addPivot(ph, eqhOn, eqhCol)
-eqL.addPivot(pl, eqlOn, eqlCol)
+eqH.addPivot(ph, eqhOn and not vDesk, eqhCol)
+eqL.addPivot(pl, eqlOn and not vDesk, eqlCol)
 eqH.sweep()
 eqL.sweep()
 
@@ -504,7 +505,7 @@ if bUp
     msIlO := false
     msIhO := false
     msEvUp := true
-    if msOn and msBos
+    if msOn and msBos and not vDesk
         msLn.push(line.new(msShI, msShP, bar_index, msShP, xloc = xloc.bar_index, color = msCU, width = 1))
         msLb.push(label.new(bar_index, high, kU, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCU, size = size.tiny))
 if bDn
@@ -514,7 +515,7 @@ if bDn
     msIlO := false
     msIhO := false
     msEvDn := true
-    if msOn and msBos
+    if msOn and msBos and not vDesk
         msLn.push(line.new(msSlI, msSlP, bar_index, msSlP, xloc = xloc.bar_index, color = msCD, width = 1))
         msLb.push(label.new(bar_index, low, kD, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCD, size = size.tiny))
 
@@ -527,14 +528,14 @@ if sUp
     msShSw := true
     msSwHB := bar_index
     msSwHE := high
-    if msOn and msLiq
+    if msOn and msLiq and not vDesk
         msLn.push(line.new(msShI, msShP, bar_index, msShP, xloc = xloc.bar_index, color = msCD, width = 1, style = line.style_dotted))
         msLb.push(label.new(bar_index, high, "LiQ", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color(na), textcolor = msCD, size = size.tiny))
 if sDn
     msSlSw := true
     msSwLB := bar_index
     msSwLE := low
-    if msOn and msLiq
+    if msOn and msLiq and not vDesk
         msLn.push(line.new(msSlI, msSlP, bar_index, msSlP, xloc = xloc.bar_index, color = msCU, width = 1, style = line.style_dotted))
         msLb.push(label.new(bar_index, low, "LiQ", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color(na), textcolor = msCU, size = size.tiny))
 
@@ -578,7 +579,7 @@ if fvD.size() > 0
             fvB.remove(k)
             fvI.remove(k)
             fvX.remove(k)
-if msFvg and bar_index >= 2
+if msFvg and not vDesk and bar_index >= 2
     if low > high[2]
         fvT.push(low)
         fvB.push(high[2])
@@ -669,7 +670,7 @@ if aDr != 0
             msAlS := not arLong
 
 // 11) Einstieg, Teil 3: neuer wartender Einstieg nach einem Strukturbruch
-if msSet and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
+if msSet and not vDesk and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
     int zDr = msEvUp ? 1 : -1
     int swB = zDr == 1 ? msSwLB : msSwHB
     bool swRec = swB >= bar_index - 30
@@ -817,3 +818,39 @@ if barstate.islast
                         float lp = lqP.get(best)
                         lqLn.push(line.new(lqX.get(best), lp, bar_index + 8, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
                         lqLb.push(label.new(bar_index + 8, lp, (above ? "BSL  " : "SSL  ") + lqT.get(best) + "  " + str.tostring(lp, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lc, size = size.small))
+
+// =====================================================================
+// 8 · VWAP UND VORTAGES-SCHLUSS (Referenzen der Profis)
+// =====================================================================
+grpW  = "8 · VWAP und Vortages-Schluss"
+vwOn  = input.bool(true, "VWAP (Tag)", group = grpW, tooltip = "Volumengewichteter Durchschnittspreis seit Tagesbeginn. Der Maßstab, an dem große Orders gemessen werden: darüber kaufen die Käufer teurer als der Schnitt, darunter günstiger.")
+vwBd  = input.bool(false, "Bänder ±1 und ±2 Standardabweichungen", group = grpW)
+vwC   = input.color(color.new(#E0E0E0, 0), "Farbe VWAP", group = grpW)
+pdcOn = input.bool(true, "Vortages-Schluss (PDC)", group = grpW)
+pdcC  = input.color(color.new(#BDBDBD, 0), "Farbe PDC", group = grpW)
+
+[vw, vwU1, vwL1] = ta.vwap(hlc3, chD, 1)
+[vw2, vwU2, vwL2] = ta.vwap(hlc3, chD, 2)
+showVw = vwOn and timeframe.isintraday
+plot(showVw ? vw : na, "VWAP", vwC, 2, plot.style_linebr)
+plot(showVw and vwBd ? vwU1 : na, "VWAP +1σ", color.new(vwC, 60), 1, plot.style_linebr)
+plot(showVw and vwBd ? vwL1 : na, "VWAP −1σ", color.new(vwC, 60), 1, plot.style_linebr)
+plot(showVw and vwBd ? vwU2 : na, "VWAP +2σ", color.new(vwC, 75), 1, plot.style_linebr)
+plot(showVw and vwBd ? vwL2 : na, "VWAP −2σ", color.new(vwC, 75), 1, plot.style_linebr)
+
+pdc = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
+var line  pdcLn = na
+var label pdcLb = na
+var label vwLb  = na
+if barstate.islast
+    if not na(pdcLn)
+        pdcLn.delete()
+    if not na(pdcLb)
+        pdcLb.delete()
+    if not na(vwLb)
+        vwLb.delete()
+    if pdcOn and not na(pdc) and timeframe.in_seconds() < 86400
+        pdcLn := line.new(dI0, pdc, bar_index + 8, pdc, xloc = xloc.bar_index, color = color.new(pdcC, 30), width = 1, style = line.style_dotted)
+        pdcLb := label.new(bar_index + 8, pdc, "PDC  " + str.tostring(pdc, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = pdcC, size = size.small)
+    if showVw and not na(vw)
+        vwLb := label.new(bar_index + 8, vw, "VWAP  " + str.tostring(vw, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = vwC, size = size.small)
