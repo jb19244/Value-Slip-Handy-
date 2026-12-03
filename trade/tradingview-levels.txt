@@ -305,6 +305,14 @@ tr4 = request.security(syminfo.tickerid, tf4, trendOf())
 tr5 = request.security(syminfo.tickerid, tf5, trendOf())
 tr6 = request.security(syminfo.tickerid, tf6, trendOf())
 
+// Freigabe: Handel nur in Richtung, wenn mindestens zwei von 1 Tag, 4 Std und 1 Std übereinstimmen
+frD = request.security(syminfo.tickerid, "D", trendOf())
+fr4 = request.security(syminfo.tickerid, "240", trendOf())
+frH = request.security(syminfo.tickerid, "60", trendOf())
+frUp = (frD == 1 ? 1 : 0) + (fr4 == 1 ? 1 : 0) + (frH == 1 ? 1 : 0)
+frDn = (frD == -1 ? 1 : 0) + (fr4 == -1 ? 1 : 0) + (frH == -1 ? 1 : 0)
+frg  = frUp >= 2 ? 1 : frDn >= 2 ? -1 : 0
+
 tfName(string tf) =>
     tf == "D" or tf == "1D" ? "1 Tag" : tf == "W" or tf == "1W" ? "1 Woche" : tf == "M" or tf == "1M" ? "1 Monat" : str.endswith(tf, "S") ? tf : str.endswith(tf, "D") ? str.replace(tf, "D", " Tage") : str.endswith(tf, "W") ? str.replace(tf, "W", " Wochen") : str.endswith(tf, "M") ? str.replace(tf, "M", " Monate") : str.tonumber(tf) % 60 == 0 ? str.tostring(str.tonumber(tf) / 60) + " Std" : tf + " Min"
 trTxt(int t) =>
@@ -314,7 +322,7 @@ trCol(int t) =>
 
 tPos = tPosS == "Oben rechts" ? position.top_right : tPosS == "Oben links" ? position.top_left : tPosS == "Unten rechts" ? position.bottom_right : tPosS == "Unten links" ? position.bottom_left : position.middle_right
 tSiz = tSizS == "Winzig" ? size.tiny : tSizS == "Klein" ? size.small : size.normal
-var table tTab = table.new(tPos, 2, 9, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
+var table tTab = table.new(tPos, 2, 10, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
 
 setRow(int r, string name, int t, bool lower) =>
     tTab.cell(0, r, name, text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
@@ -334,7 +342,7 @@ if barstate.islast
         setRow(6, tfName(tf6), tr6, lowerTf(tf6))
         setRow(7, "Chart (" + tfName(timeframe.period) + ")", trChart, false)
     else
-        tTab.clear(0, 0, 1, 8)
+        tTab.clear(0, 0, 1, 9)
 
 // =====================================================================
 // 5 · TRENDKERZEN ZÄHLEN (Zahl unter der Kerze)
@@ -385,6 +393,7 @@ msFvg  = input.bool(true, "FvG (Fair Value Gap)", group = grpM, tooltip = "Lück
 msFvgN = input.int(2, "FvG je Richtung (die letzten offenen)", minval = 1, maxval = 5, group = grpM)
 msFvgL = input.int(80, "FvG höchstens so viele Kerzen alt", minval = 10, maxval = 400, group = grpM)
 msSet  = input.bool(true, "Einstieg mit Stop- und Ziel-Box", group = grpM, tooltip = "Ein Einstieg gleichzeitig. Ablauf: Strukturbruch, Rücksetzer in den FvG (sonst Order Block), Stop hinter dem Sweep, Ziel an der nächsten offenen Liquidität.")
+msFrg  = input.bool(true, "Einstieg nur in Freigabe-Richtung", group = grpM, tooltip = "Long nur, wenn mindestens zwei von 1 Tag, 4 Std und 1 Std aufwärts zeigen; Short entsprechend. Siehe Zeile Freigabe in der Tabelle.")
 msSwR  = input.bool(true, "Einstieg nur nach LiQ in Gegenrichtung", group = grpM, tooltip = "Long nur, wenn in den letzten 30 Kerzen ein Tief abgeholt wurde (Short entsprechend ein Hoch).")
 msRR   = input.float(2.0, "Mindest-Chance-Risiko (CRV)", minval = 1.0, maxval = 6.0, step = 0.5, group = grpM, tooltip = "Das Ziel muss mindestens so weit entfernt sein wie das Vielfache des Risikos. 2,0 = Ziel doppelt so weit wie der Stop.")
 msBuf  = input.float(0.1, "Stop-Puffer hinter dem Sweep (× ATR 14)", minval = 0.0, maxval = 2.0, step = 0.05, group = grpM)
@@ -674,7 +683,7 @@ if msSet and not vDesk and aDr == 0 and tDr == 0 and (msEvUp or msEvDn)
     int zDr = msEvUp ? 1 : -1
     int swB = zDr == 1 ? msSwLB : msSwHB
     bool swRec = swB >= bar_index - 30
-    if swRec or not msSwR
+    if (swRec or not msSwR) and (not msFrg or frg == zDr)
         int zS = swRec ? swB : bar_index - 30
         float cE = na
         // größte Lücke der Verdrängung nach dem Sweep (Mini-Lücken unter 0,3 ATR zählen nicht, wie im Worker)
@@ -707,6 +716,8 @@ alertcondition(msAlS, "TC Einstieg Short erreicht", "Marktstruktur: Short-Einsti
 if barstate.islast and tOn
     tTab.cell(0, 8, "Struktur (Bos/MSs)", text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
     tTab.cell(1, 8, msTr == 1 ? "▲ Aufwärts" : msTr == -1 ? "▼ Abwärts" : "► noch offen", text_color = msTr == 1 ? tUp : msTr == -1 ? tDn : tSw, text_size = tSiz, text_halign = text.align_left)
+    tTab.cell(0, 9, "Freigabe (1T/4H/1H)", text_color = color.new(#FFFFFF, 0), text_size = tSiz, text_halign = text.align_left, bgcolor = color.new(#2A2E39, 0))
+    tTab.cell(1, 9, frg == 1 ? "✔ Nur Long" : frg == -1 ? "✔ Nur Short" : "✖ Kein Trade", text_color = color.new(#FFFFFF, 0), text_size = tSiz, text_halign = text.align_left, bgcolor = frg == 1 ? color.new(tUp, 35) : frg == -1 ? color.new(tDn, 35) : color.new(tSw, 50))
 
 // =====================================================================
 // 7 · LIQUIDITÄT: wo noch Orders liegen (nicht geholte Hochs und Tiefs)
