@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/preview.yml', 'dienst/preview_data.mjs']
+permissions:
+  contents: write
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -15,7 +17,12 @@ jobs:
           node-version: '22'
       - run: npm i --no-save --no-package-lock dukascopy-node@1 >/dev/null 2>&1
       - run: node dienst/preview_data.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: preview-data
-          path: preview-data/
+      - name: Auf Branch vorschau-daten legen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan vorschau-daten
+          git rm -rq --cached .
+          git add -f preview-data
+          git commit -qm "Vorschau-Daten"
+          git push -f origin vorschau-daten
