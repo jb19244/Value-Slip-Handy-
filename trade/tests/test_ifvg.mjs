@@ -52,7 +52,7 @@ export function heat(levels, lo, hi, rows) {
   for (const { p, g } of levels) {
     if (!(p > lo && p < hi)) continue;
     const b = Math.min(rows - 1, Math.floor((p - lo) / h));
-    w[b] += g; if (b > 0) w[b - 1] += g * 0.4; if (b < rows - 1) w[b + 1] += g * 0.4;
+    w[b] += g; if (b > 0) w[b - 1] += g * 0.25; if (b < rows - 1) w[b + 1] += g * 0.25;
   }
   return w;
 }
@@ -145,8 +145,8 @@ check('G: Heatmap — gestapelte Level (z. B. PDH + 2 Swings) sind die heißeste
 check('H: Heatmap — Level außerhalb des Bereichs zählen nicht, Ränder ohne Fehler', () => {
   const w = heat([{ p: 94, g: 4 }, { p: 111, g: 4 }, { p: 95.01, g: 1 }, { p: 109.99, g: 1 }], 95, 110, 60);
   assert.equal(w.length, 60);
-  assert.ok(w[0] === 1 && w[59] === 1 && w[1] === 0.4 && w[58] === 0.4);
-  assert.equal(w.reduce((a, x) => a + x, 0), 2.8);
+  assert.ok(w[0] === 1 && w[59] === 1 && w[1] === 0.25 && w[58] === 0.25);
+  assert.equal(w.reduce((a, x) => a + x, 0), 2.5);
 });
 
 let failed = 0;
