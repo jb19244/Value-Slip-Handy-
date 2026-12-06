@@ -325,7 +325,7 @@ trCol(int t) =>
 
 tPos = tPosS == "Oben rechts" ? position.top_right : tPosS == "Oben links" ? position.top_left : tPosS == "Unten rechts" ? position.bottom_right : tPosS == "Unten links" ? position.bottom_left : position.middle_right
 tSiz = tSizS == "Winzig" ? size.tiny : tSizS == "Klein" ? size.small : size.normal
-var table tTab = table.new(tPos, 2, 10, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
+var table tTab = table.new(tPos, 2, 12, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
 
 setRow(int r, string name, int t, bool lower) =>
     tTab.cell(0, r, name, text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
@@ -350,7 +350,7 @@ if barstate.islast and not vDesk
         setRow(6, tfName(tf6), tr6, lowerTf(tf6))
         setRow(7, "Chart (" + tfName(timeframe.period) + ")", trChart, false)
     else
-        tTab.clear(0, 0, 1, 9)
+        tTab.clear(0, 0, 1, 11)
 
 // =====================================================================
 // 5 · TRENDKERZEN ZÄHLEN (Zahl unter der Kerze)
@@ -959,9 +959,147 @@ if barstate.islast
         pdcLn := line.new(vDesk ? math.max(dI0, bar_index - 30) : dI0, pdc, bar_index + 8, pdc, xloc = xloc.bar_index, color = color.new(pdcC, 30), width = 1, style = line.style_dotted)
 
 // =====================================================================
-// 9 · HOCH UND TIEF VON VORTAG, VORWOCHE, VORMONAT
+// 9 · VOLUMENPROFIL VON VORTAG, VORWOCHE, VORMONAT (POC, VALUE AREA, NAKED POC) UND TAGESSPANNE
 // =====================================================================
-grpP = "9 · Hoch/Tief Vortag · Vorwoche · Vormonat"
+grpVP = "9 · Volumenprofil Vortag · Vorwoche · Vormonat"
+vpOn  = input.bool(true, "POC und Value Area automatisch", group = grpVP, tooltip = "Berechnet das Volumenprofil jeder abgeschlossenen Periode aus den Kerzen des Charts. POC = Preis mit dem meisten Volumen, VAH/VAL = Grenzen der Value Area. Eine Periode, die am Anfang der geladenen Historie nur teilweise vorhanden ist, wird nicht gezeigt.")
+vpD   = input.bool(true, "Vortag", inline = "vd", group = grpVP)
+vpDC  = input.color(color.new(#FFD54F, 0), "", inline = "vd", group = grpVP)
+vpW   = input.bool(true, "Vorwoche", inline = "vw", group = grpVP)
+vpWC  = input.color(color.new(#FFA726, 0), "", inline = "vw", group = grpVP)
+vpM   = input.bool(true, "Vormonat", inline = "vm", group = grpVP)
+vpMC  = input.color(color.new(#F06292, 0), "", inline = "vm", group = grpVP)
+vpVaS = input.bool(true, "VAH / VAL anzeigen", group = grpVP, tooltip = "Im Profil Desk nur für den Vortag.")
+vpVA  = input.int(70, "Value Area (%)", minval = 50, maxval = 90, group = grpVP)
+vpRows = input.int(50, "Profil-Auflösung (Zeilen)", minval = 20, maxval = 120, group = grpVP)
+vpNk  = input.bool(true, "Naked POCs (vom Kurs noch nicht berührt)", group = grpVP, tooltip = "POCs früherer Tage, die der Kurs seitdem nicht mehr berührt hat. Sie wirken oft wie ein Magnet. Im Profil Desk nur der nächste darüber und darunter.")
+vpNkN = input.int(10, "Naked POCs: so viele Tage zurück", minval = 2, maxval = 30, group = grpVP)
+vpCtx = input.bool(true, "Kurs zur Value Area des Vortags in der Tabelle", group = grpVP, tooltip = "Über/unter der Value Area: Markt akzeptiert neue Preise, Trend wahrscheinlicher. In der Value Area: Rotation zwischen VAH und VAL. Außerhalb eröffnet und zurück in die Value Area: häufig Lauf zur anderen Seite der Value Area.")
+adrOn  = input.bool(true, "Tagesspanne (ADR) in der Tabelle", group = grpVP, tooltip = "Heutige Spanne (Hoch minus Tief) im Verhältnis zur durchschnittlichen Spanne der letzten Tage. Ab etwa 80 % ist der übliche Tagesweg großteils gelaufen: weite Ziele werden unwahrscheinlicher.")
+adrLen = input.int(14, "ADR: Durchschnitt über … Tage", minval = 5, maxval = 50, group = grpVP)
+
+// Profil einer Periode: Volumen jeder Kerze gleichmäßig auf ihre Spanne verteilen, dann POC und Value Area
+vpCalc(array<float> H, array<float> L, array<float> V, int rows, int vaPct) =>
+    float vpPoc = na
+    float vpHi2 = na
+    float vpLo2 = na
+    if H.size() > 0
+        float vpLo = L.min()
+        float vpHi = H.max()
+        if vpHi > vpLo
+            float vpStp = (vpHi - vpLo) / rows
+            array<float> vpVol = array.new<float>(rows, 0.0)
+            for k = 0 to H.size() - 1
+                int   vpI0 = math.min(rows - 1, math.floor((L.get(k) - vpLo) / vpStp))
+                int   vpI1 = math.min(rows - 1, math.floor((H.get(k) - vpLo) / vpStp))
+                float vpSh = V.get(k) / (vpI1 - vpI0 + 1)
+                for j = vpI0 to vpI1
+                    vpVol.set(j, vpVol.get(j) + vpSh)
+            int   vpPb  = vpVol.indexof(vpVol.max())
+            float vpTot = vpVol.sum()
+            float vpAcc = vpVol.get(vpPb)
+            int   vpUp  = vpPb
+            int   vpDn  = vpPb
+            while vpAcc < vpTot * vaPct / 100 and (vpUp < rows - 1 or vpDn > 0)
+                float vpVu = vpUp < rows - 1 ? vpVol.get(vpUp + 1) : -1.0
+                float vpVd = vpDn > 0 ? vpVol.get(vpDn - 1) : -1.0
+                if vpVu >= vpVd
+                    vpUp += 1
+                    vpAcc += vpVu
+                else
+                    vpDn -= 1
+                    vpAcc += vpVd
+            vpPoc := vpLo + (vpPb + 0.5) * vpStp
+            vpHi2 := vpLo + (vpUp + 1) * vpStp
+            vpLo2 := vpLo + vpDn * vpStp
+    [vpPoc, vpHi2, vpLo2]
+
+type VPer
+    array<float> h
+    array<float> l
+    array<float> v
+    bool  full = false
+    int   s0 = na
+    int   t0 = na
+    float poc = na
+    float vah = na
+    float val = na
+    int   x0 = na
+    int   tp = na
+
+vpNew() =>
+    VPer.new(array.new<float>(), array.new<float>(), array.new<float>())
+
+// je Kerze: bei Periodenwechsel das fertige Profil berechnen, dann die Kerze sammeln
+vpStep(VPer p, bool ch, bool use) =>
+    bool done = false
+    if use
+        if ch
+            if p.full and p.h.size() > 0
+                [a1, a2, a3] = vpCalc(p.h, p.l, p.v, vpRows, vpVA)
+                p.poc := a1
+                p.vah := a2
+                p.val := a3
+                p.x0 := p.s0
+                p.tp := p.t0
+                done := true
+            p.h.clear()
+            p.l.clear()
+            p.v.clear()
+            p.full := bar_index > 0
+            p.s0 := bar_index
+            p.t0 := time
+        p.h.push(high)
+        p.l.push(low)
+        p.v.push(nz(volume) > 0 ? volume : 1.0)
+    done
+
+var VPer vpPD = vpNew()
+var VPer vpPW = vpNew()
+var VPer vpPM = vpNew()
+int vpTf = timeframe.in_seconds()
+bool vpNewD = vpStep(vpPD, chD, vpOn and vpTf < 86400)
+bool vpNewW = vpStep(vpPW, chW, vpOn and vpW and vpTf < 604800)
+bool vpNewM = vpStep(vpPM, chM, vpOn and vpM and vpTf < 2419200)
+
+// Naked POCs (Tage): neuer Tages-POC kommt in die Liste, berührte fallen heraus
+var array<float> nkP = array.new<float>()
+var array<int>   nkX = array.new<int>()
+var array<int>   nkT = array.new<int>()
+if vpNewD and not na(vpPD.poc)
+    nkP.push(vpPD.poc)
+    nkX.push(vpPD.x0)
+    nkT.push(vpPD.tp)
+    while nkP.size() > vpNkN
+        nkP.shift()
+        nkX.shift()
+        nkT.shift()
+if nkP.size() > 0
+    for k = nkP.size() - 1 to 0
+        if not (vpNewD and k == nkP.size() - 1) and low <= nkP.get(k) and high >= nkP.get(k)
+            nkP.remove(k)
+            nkX.remove(k)
+            nkT.remove(k)
+
+// Tagesspanne und Lage zur Value Area des Vortags
+adrAvg = request.security(syminfo.tickerid, "D", ta.sma(high - low, adrLen)[1], lookahead = barmerge.lookahead_on)
+var float vpDOpen = na
+if chD or na(vpDOpen)
+    vpDOpen := open
+if barstate.islast and tOn
+    int vpRow0 = vDesk ? 1 : 10
+    if adrOn and vpTf < 86400 and nz(adrAvg) > 0
+        float adrPct = (dHi - dLo) / adrAvg * 100
+        tTab.cell(0, vpRow0, "Tagesspanne (ADR) " + str.tostring(adrPct, "0") + " %", text_color = adrPct >= 100 ? color.new(#FF1744, 0) : adrPct >= 80 ? color.new(#FFA726, 0) : color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
+    if vpCtx and vpOn and vpTf < 86400 and not na(vpPD.vah)
+        string vpTxt = close > vpPD.vah ? "über Value Area (Vortag)" : close < vpPD.val ? "unter Value Area (Vortag)" : vpDOpen > vpPD.vah ? "zurück in VA → Ziel VAL" : vpDOpen < vpPD.val ? "zurück in VA → Ziel VAH" : "in Value Area: Rotation"
+        color  vpCol = close > vpPD.vah ? tUp : close < vpPD.val ? tDn : (vpDOpen > vpPD.vah or vpDOpen < vpPD.val) ? color.new(#FFA726, 0) : tSw
+        tTab.cell(1, vpRow0, vpTxt, text_color = vpCol, text_size = tSiz, text_halign = text.align_left)
+
+// =====================================================================
+// 10 · HOCH UND TIEF VON VORTAG, VORWOCHE, VORMONAT
+// =====================================================================
+grpP = "10 · Hoch/Tief Vortag · Vorwoche · Vormonat"
 pvD  = input.bool(true, "Vortag (PDH / PDL)", inline = "pd", group = grpP)
 pvDC = input.color(color.new(#B0BEC5, 0), "", inline = "pd", group = grpP)
 pvW  = input.bool(true, "Vorwoche (PWH / PWL)", inline = "pw", group = grpP)
@@ -1021,14 +1159,55 @@ if barstate.islast
     if pvM and pvTf < 2419200
         pvDraw(pvLn, lvP, lvT, lvC, pmh, mHi > pmh, mI0, pvMC, "PMH", lvTol)
         pvDraw(pvLn, lvP, lvT, lvC, pml, mLo < pml, mI0, pvMC, "PML", lvTol)
+    if vpOn
+        int vpXs = bar_index - 30
+        if vpD and pvTf < 86400 and not na(vpPD.poc)
+            pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.poc, bar_index + 8, vpPD.poc, xloc = xloc.bar_index, color = vpDC, width = 2))
+            lvAdd(lvP, lvT, lvC, vpPD.poc, "POC Tag", vpDC, lvTol)
+            if vpVaS
+                pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.vah, bar_index + 8, vpPD.vah, xloc = xloc.bar_index, color = color.new(vpDC, 45), width = 1, style = line.style_dashed))
+                pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.val, bar_index + 8, vpPD.val, xloc = xloc.bar_index, color = color.new(vpDC, 45), width = 1, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpPD.vah, "VAH Tag", vpDC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPD.val, "VAL Tag", vpDC, lvTol)
+        if vpW and pvTf < 604800 and not na(vpPW.poc)
+            pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.poc, bar_index + 8, vpPW.poc, xloc = xloc.bar_index, color = vpWC, width = 2))
+            lvAdd(lvP, lvT, lvC, vpPW.poc, "POC Woche", vpWC, lvTol)
+            if vpVaS and not vDesk
+                pvLn.push(line.new(vpPW.x0, vpPW.vah, bar_index + 8, vpPW.vah, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
+                pvLn.push(line.new(vpPW.x0, vpPW.val, bar_index + 8, vpPW.val, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpPW.vah, "VAH Woche", vpWC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPW.val, "VAL Woche", vpWC, lvTol)
+        if vpM and pvTf < 2419200 and not na(vpPM.poc)
+            pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.poc, bar_index + 8, vpPM.poc, xloc = xloc.bar_index, color = vpMC, width = 2))
+            lvAdd(lvP, lvT, lvC, vpPM.poc, "POC Monat", vpMC, lvTol)
+            if vpVaS and not vDesk
+                pvLn.push(line.new(vpPM.x0, vpPM.vah, bar_index + 8, vpPM.vah, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
+                pvLn.push(line.new(vpPM.x0, vpPM.val, bar_index + 8, vpPM.val, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpPM.vah, "VAH Monat", vpMC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPM.val, "VAL Monat", vpMC, lvTol)
+        // Naked POCs früherer Tage (der letzte ist der Vortages-POC und steht schon oben)
+        if vpNk and pvTf < 86400 and nkP.size() > 1
+            int nkUp = -1
+            int nkDn = -1
+            for k = 0 to nkP.size() - 2
+                float nq = nkP.get(k)
+                if nq > close and (nkUp < 0 or nq < nkP.get(nkUp))
+                    nkUp := k
+                if nq < close and (nkDn < 0 or nq > nkP.get(nkDn))
+                    nkDn := k
+            for k = 0 to nkP.size() - 2
+                if not vDesk or k == nkUp or k == nkDn
+                    float nq2 = nkP.get(k)
+                    pvLn.push(line.new(vDesk ? vpXs : nkX.get(k), nq2, bar_index + 8, nq2, xloc = xloc.bar_index, color = color.new(vpDC, 30), width = 1, style = line.style_dotted))
+                    lvAdd(lvP, lvT, lvC, nq2, "nPOC " + str.format_time(nkT.get(k), "dd.MM.", "Europe/Berlin"), color.new(vpDC, 20), lvTol)
     if lvP.size() > 0
         for k = 0 to lvP.size() - 1
             pvLb.push(label.new(bar_index + 8, lvP.get(k), lvT.get(k) + "  " + str.tostring(lvP.get(k), format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lvC.get(k), size = size.small))
 
 // =====================================================================
-// 10 · INVERSE FAIR VALUE GAPS (IFVG)
+// 11 · INVERSE FAIR VALUE GAPS (IFVG)
 // =====================================================================
-grpI  = "10 · Inverse FVG (IFVG)"
+grpI  = "11 · Inverse FVG (IFVG)"
 ifOn  = input.bool(true, "Inverse FVG anzeigen", group = grpI, tooltip = "Eine Fair Value Gap, durch die der Kurs mit einem Schlusskurs gebrochen ist, dreht ihre Rolle: Eine gebrochene Aufwärts-Lücke wird zum Widerstand (rot), eine gebrochene Abwärts-Lücke zur Unterstützung (grün). Sie verschwindet, wenn der Kurs auf der anderen Seite wieder hindurch schließt.")
 ifN   = input.int(2, "Je Richtung die letzten …", minval = 1, maxval = 6, group = grpI)
 ifMin = input.float(0.25, "Mindestgröße der Lücke (× ATR 14)", minval = 0.0, maxval = 2.0, step = 0.05, group = grpI, tooltip = "Mini-Lücken zählen nicht. 0,25 = ein Viertel der durchschnittlichen Kerzenspanne.")
