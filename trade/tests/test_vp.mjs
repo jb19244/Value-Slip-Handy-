@@ -85,9 +85,11 @@ check('E: Naked POC bleibt, bis der Kurs ihn berührt, dann fällt er heraus', (
   assert.ok(left.includes(20) && left.includes(30), 'unberührte POCs bleiben: ' + left);
 });
 
+if (process.argv[1] && process.argv[1].endsWith('test_vp.mjs')) {
 let failed = 0;
 for (const c of checks) {
   try { await c.f(); console.log('ok   ' + c.n); } catch (e) { failed++; console.log('FEHL ' + c.n + '\n      ' + e.message); }
 }
 console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen` : `\nAlle ${checks.length} Prüfungen bestanden`);
 process.exit(failed ? 1 : 0);
+}

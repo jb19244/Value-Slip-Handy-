@@ -149,9 +149,11 @@ check('H: Heatmap — Level außerhalb des Bereichs zählen nicht, Ränder ohne 
   assert.equal(w.reduce((a, x) => a + x, 0), 2.5);
 });
 
+if (process.argv[1] && process.argv[1].endsWith('test_ifvg.mjs')) {
 let failed = 0;
 for (const c of checks) {
   try { await c.f(); console.log('ok   ' + c.n); } catch (e) { failed++; console.log('FEHL ' + c.n + '\n      ' + e.message); }
 }
 console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen` : `\nAlle ${checks.length} Prüfungen bestanden`);
 process.exit(failed ? 1 : 0);
+}

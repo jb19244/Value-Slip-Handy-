@@ -974,6 +974,7 @@ vpVA  = input.int(70, "Value Area (%)", minval = 50, maxval = 90, group = grpVP)
 vpRows = input.int(50, "Profil-Auflösung (Zeilen)", minval = 20, maxval = 120, group = grpVP)
 vpNk  = input.bool(true, "Naked POCs (vom Kurs noch nicht berührt)", group = grpVP, tooltip = "POCs früherer Tage, die der Kurs seitdem nicht mehr berührt hat. Sie wirken oft wie ein Magnet. Im Profil Desk nur der nächste darüber und darunter.")
 vpNkN = input.int(10, "Naked POCs: so viele Tage zurück", minval = 2, maxval = 30, group = grpVP)
+vpSs  = input.bool(true, "POC der letzten Asia-, London- und New-York-Session", group = grpVP, tooltip = "Volumenprofil jeder abgeschlossenen Session (Zeiten aus Abschnitt 3), Linie in der Farbe der Session. Liegen Session-POCs und der Vortages-POC zusammen, ist das eine starke Zone.")
 vpCtx = input.bool(true, "Kurs zur Value Area des Vortags in der Tabelle", group = grpVP, tooltip = "Über/unter der Value Area: Markt akzeptiert neue Preise, Trend wahrscheinlicher. In der Value Area: Rotation zwischen VAH und VAL. Außerhalb eröffnet und zurück in die Value Area: häufig Lauf zur anderen Seite der Value Area.")
 adrOn  = input.bool(true, "Tagesspanne (ADR) in der Tabelle", group = grpVP, tooltip = "Heutige Spanne (Hoch minus Tief) im Verhältnis zur durchschnittlichen Spanne der letzten Tage. Ab etwa 80 % ist der übliche Tagesweg großteils gelaufen: weite Ziele werden unwahrscheinlicher.")
 adrLen = input.int(14, "ADR: Durchschnitt über … Tage", minval = 5, maxval = 50, group = grpVP)
@@ -1061,6 +1062,34 @@ int vpTf = timeframe.in_seconds()
 bool vpNewD = vpStep(vpPD, chD, vpOn and vpTf < 86400)
 bool vpNewW = vpStep(vpPW, chW, vpOn and vpW and vpTf < 604800)
 bool vpNewM = vpStep(vpPM, chM, vpOn and vpM and vpTf < 2419200)
+
+// Session-POC: Profil vom Beginn bis zum Ende der Session, berechnet beim Ende
+vpSess(VPer p, bool inS, bool inPrev, bool use) =>
+    if use
+        if inS and not inPrev
+            p.h.clear()
+            p.l.clear()
+            p.v.clear()
+            p.full := bar_index > 0
+            p.s0 := bar_index
+        if inS
+            p.h.push(high)
+            p.l.push(low)
+            p.v.push(nz(volume) > 0 ? volume : 1.0)
+        if not inS and inPrev and p.full and p.h.size() > 0
+            [b1, b2, b3] = vpCalc(p.h, p.l, p.v, vpRows, vpVA)
+            p.poc := b1
+            p.x0 := p.s0
+            p.full := false
+    0
+
+var VPer vpSA = vpNew()
+var VPer vpSL = vpNew()
+var VPer vpSN = vpNew()
+bool vpSsOn = vpOn and vpSs and timeframe.isintraday
+vpSess(vpSA, inA, inA[1], vpSsOn and sA)
+vpSess(vpSL, inL, inL[1], vpSsOn and sL)
+vpSess(vpSN, inN, inN[1], vpSsOn and sN)
 
 // Naked POCs (Tage): neuer Tages-POC kommt in die Liste, berührte fallen heraus
 var array<float> nkP = array.new<float>()
@@ -1185,6 +1214,16 @@ if barstate.islast
                 pvLn.push(line.new(vpPM.x0, vpPM.val, bar_index + 8, vpPM.val, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
                 lvAdd(lvP, lvT, lvC, vpPM.vah, "VAH Monat", vpMC, lvTol)
                 lvAdd(lvP, lvT, lvC, vpPM.val, "VAL Monat", vpMC, lvTol)
+        if vpSsOn
+            if sA and not na(vpSA.poc)
+                pvLn.push(line.new(vDesk ? vpXs : vpSA.x0, vpSA.poc, bar_index + 8, vpSA.poc, xloc = xloc.bar_index, color = color.new(kA, 0), width = 2, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSA.poc, "POC Asia", color.new(kA, 0), lvTol)
+            if sL and not na(vpSL.poc)
+                pvLn.push(line.new(vDesk ? vpXs : vpSL.x0, vpSL.poc, bar_index + 8, vpSL.poc, xloc = xloc.bar_index, color = color.new(kL, 0), width = 2, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSL.poc, "POC London", color.new(kL, 0), lvTol)
+            if sN and not na(vpSN.poc)
+                pvLn.push(line.new(vDesk ? vpXs : vpSN.x0, vpSN.poc, bar_index + 8, vpSN.poc, xloc = xloc.bar_index, color = color.new(kN, 0), width = 2, style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSN.poc, "POC NY", color.new(kN, 0), lvTol)
         // Naked POCs früherer Tage (der letzte ist der Vortages-POC und steht schon oben)
         if vpNk and pvTf < 86400 and nkP.size() > 1
             int nkUp = -1
@@ -1325,3 +1364,117 @@ plotshape(ifOkL, "IFVG-Retest Long", shape.triangleup, location.belowbar, color.
 plotshape(ifOkS, "IFVG-Retest Short", shape.triangledown, location.abovebar, color.new(ifCD, 0), size = size.tiny, display = display.pane)
 alertcondition(ifOkL, "TC IFVG-Retest Long", "IFVG-Retest Long (in Freigabe-Richtung)")
 alertcondition(ifOkS, "TC IFVG-Retest Short", "IFVG-Retest Short (in Freigabe-Richtung)")
+
+// =====================================================================
+// 12 · SUPPLY UND DEMAND
+// Regel: kleine Basis (1–3 ruhige Kerzen, Spanne je ≤ 0,8 ATR), danach eine starke Kerze
+// (Spanne ≥ 1,5 ATR, Körper ≥ 60 %), die über die Basis hinaus schließt. Die Basis wird zur Zone.
+// Nach oben = Demand (Unterstützung), nach unten = Supply (Widerstand).
+// =====================================================================
+grpSD = "12 · Supply und Demand"
+sdOn  = input.bool(true, "Supply- und Demand-Zonen", group = grpSD, tooltip = "Eine Zone gilt als frisch, bis der Kurs sie zum ersten Mal berührt. Nach dem zweiten Test ist sie verbraucht und verschwindet, ebenso wenn ein Schlusskurs durch die Zone geht.")
+sdTf  = input.timeframe("60", "Zeiteinheit der Zonen", group = grpSD, tooltip = "Zonen aus der höheren Zeiteinheit sind wichtiger. Ist der Chart größer als diese Zeiteinheit, wird der Chart selbst verwendet.")
+sdN   = input.int(2, "Je Seite die nächsten …", minval = 1, maxval = 5, group = grpSD, tooltip = "Im Profil Desk nur die nächste Zone über und unter dem Kurs.")
+sdImp = input.float(1.5, "Mindeststärke der Ausbruchskerze (× ATR)", minval = 1.0, maxval = 4.0, step = 0.1, group = grpSD)
+sdCD  = input.color(color.new(#00BFA5, 80), "Farben: Demand / Supply", inline = "sd", group = grpSD)
+sdCS  = input.color(color.new(#FF5252, 80), "", inline = "sd", group = grpSD)
+
+// Erkennung auf der gewählten Zeiteinheit; gemeldet wird die abgeschlossene Kerze (kein Nachmalen)
+sdDetect() =>
+    float a   = ta.atr(14)
+    float rg  = high - low
+    bool  imp = rg >= sdImp * a and math.abs(close - open) >= 0.6 * rg
+    int   nb  = 0
+    float bt  = na
+    float bb  = na
+    for j = 1 to 3
+        if high[j] - low[j] <= 0.8 * a
+            nb += 1
+            bt := na(bt) ? high[j] : math.max(bt, high[j])
+            bb := na(bb) ? low[j] : math.min(bb, low[j])
+        else
+            break
+    int d = 0
+    if imp and nb > 0
+        if close > open and close > bt
+            d := 1
+        else if close < open and close < bb
+            d := -1
+    [d[1], bt[1], bb[1], time[1]]
+
+sdTfE = timeframe.in_seconds(sdTf) < timeframe.in_seconds() ? timeframe.period : sdTf
+[sdD, sdT, sdB, sdTm] = request.security(syminfo.tickerid, sdTfE, sdDetect(), lookahead = barmerge.lookahead_on)
+
+var array<float> zT = array.new<float>()
+var array<float> zB = array.new<float>()
+var array<int>   zD = array.new<int>()
+var array<int>   zX = array.new<int>()
+var array<int>   zN = array.new<int>()
+var array<bool>  zL = array.new<bool>()
+var int sdLastTm = na
+
+// a) bestehende Zonen: Schluss hindurch = ungültig; Test zählen (erst nach dem Verlassen der Zone)
+if zD.size() > 0
+    for k = zD.size() - 1 to 0
+        int   zd = zD.get(k)
+        float zt = zT.get(k)
+        float zb = zB.get(k)
+        bool  gone = (zd == 1 and close < zb) or (zd == -1 and close > zt)
+        if not gone
+            if zd == 1 ? low > zt : high < zb
+                zL.set(k, true)
+            else if zL.get(k)
+                zL.set(k, false)
+                zN.set(k, zN.get(k) + 1)
+                gone := zN.get(k) >= 2
+        if gone or bar_index - zX.get(k) > 3000
+            zT.remove(k)
+            zB.remove(k)
+            zD.remove(k)
+            zX.remove(k)
+            zN.remove(k)
+            zL.remove(k)
+
+// b) neue Zone übernehmen (einmal je gemeldeter Kerze)
+if sdOn and nz(sdD) != 0 and sdTm != sdLastTm and sdT > sdB
+    sdLastTm := sdTm
+    zT.push(sdT)
+    zB.push(sdB)
+    zD.push(sdD)
+    zX.push(bar_index)
+    zN.push(0)
+    zL.push(sdD == 1 ? low > sdT : high < sdB)
+    while zD.size() > 40
+        zT.shift()
+        zB.shift()
+        zD.shift()
+        zX.shift()
+        zN.shift()
+        zL.shift()
+
+// c) zeichnen: je Seite die nächsten Zonen zum Kurs
+var array<box> sdBx = array.new<box>()
+if barstate.islast
+    while sdBx.size() > 0
+        sdBx.pop().delete()
+    if sdOn and zD.size() > 0
+        array<bool> zUsed = array.new<bool>(zD.size(), false)
+        string sdLab = sdTfE == timeframe.period ? "" : " " + (timeframe.in_seconds(sdTfE) % 86400 == 0 ? str.tostring(timeframe.in_seconds(sdTfE) / 86400) + "T" : str.tostring(timeframe.in_seconds(sdTfE) / 3600) + "H")
+        for sd = 0 to 1
+            int want = sd == 0 ? 1 : -1
+            for r = 1 to (vDesk ? 1 : sdN)
+                int   best = -1
+                float bd   = na
+                for k = 0 to zD.size() - 1
+                    if zD.get(k) == want and not zUsed.get(k)
+                        float dk = want == 1 ? close - zT.get(k) : zB.get(k) - close
+                        if dk >= 0 and (na(bd) or dk < bd)
+                            bd := dk
+                            best := k
+                if best >= 0
+                    zUsed.set(best, true)
+                    color zc = want == 1 ? sdCD : sdCS
+                    bool  fresh = zN.get(best) == 0
+                    color zf = fresh ? zc : color.new(zc, math.min(100, color.t(zc) + 10))
+                    string zt2 = (want == 1 ? "Demand" : "Supply") + sdLab + (fresh ? " · frisch" : " · 1× getestet")
+                    sdBx.push(box.new(vDesk ? math.max(zX.get(best), bar_index - 30) : zX.get(best), zT.get(best), bar_index + 8, zB.get(best), xloc = xloc.bar_index, border_color = color.new(zc, fresh ? 40 : 70), border_width = 1, border_style = fresh ? line.style_solid : line.style_dotted, bgcolor = zf, text = zt2, text_size = size.tiny, text_color = color.new(zc, 10), text_halign = text.align_left, text_valign = text.align_center))
