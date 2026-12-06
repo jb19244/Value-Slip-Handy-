@@ -1,0 +1,21 @@
+name: Vorschau-Daten
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/preview.yml', 'dienst/preview_data.mjs']
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm i --no-save --no-package-lock dukascopy-node@1 >/dev/null 2>&1
+      - run: node dienst/preview_data.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-data
+          path: preview-data/
