@@ -727,9 +727,26 @@ lqOn = input.bool(true, "Offene Liquidität über und unter dem Kurs", group = g
 lqN  = input.int(3, "Je Seite die nächsten …", minval = 1, maxval = 8, group = grpQ)
 lqCU = input.color(color.new(#FFA726, 0), "Farben: BSL (oben) / SSL (unten)", inline = "lq", group = grpQ)
 lqCD = input.color(color.new(#29B6F6, 0), "", inline = "lq", group = grpQ)
+hmOn   = input.bool(true, "Heatmap: wo Liquidität liegt", group = grpQ, tooltip = "Farbbänder hinter dem Kurs. Je heißer (blau → gelb → rot), desto mehr nicht geholte Stops liegen auf diesem Preis. Gewicht: Swing-Hoch/-Tief 1, Session-Hoch/-Tief 1,5, Vortag 2, Vorwoche 3, Vormonat 4. Liegen mehrere Level zusammen (z. B. Equal Highs), addiert sich das. Geholte Level fallen weg.")
+hmRows = input.int(60, "Heatmap: Auflösung (Zeilen)", minval = 20, maxval = 120, group = grpQ)
+hmSpan = input.float(2.0, "Heatmap: Bereich über und unter dem Kurs (× Tages-ATR)", minval = 0.5, maxval = 6.0, step = 0.5, group = grpQ)
+hmLook = input.int(150, "Heatmap: Breite nach links (Kerzen)", minval = 20, maxval = 490, group = grpQ)
+hmOp   = input.int(45, "Heatmap: Deckkraft der stärksten Stelle (%)", minval = 10, maxval = 80, group = grpQ, tooltip = "Höher = kräftigere Farben. 45 % lässt die Kerzen gut sichtbar.")
 
 [pdh, pdl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
 [pwh, pwl] = request.security(syminfo.tickerid, "W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+[pmh, pml] = request.security(syminfo.tickerid, "M", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+dAtrD = request.security(syminfo.tickerid, "D", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
+var float mHi = na
+var float mLo = na
+var int   mI0 = na
+if chM or na(mHi)
+    mHi := high
+    mLo := low
+    mI0 := bar_index
+else
+    mHi := math.max(mHi, high)
+    mLo := math.min(mLo, low)
 var float dHi = na
 var float dLo = na
 var int   dI0 = na
@@ -780,16 +797,6 @@ if barstate.islast
         array<int>    lqX = array.new<int>()
         array<string> lqT = array.new<string>()
         float lqTol = nz(msAtr, 0.0) * 0.15
-        if timeframe.in_seconds() < 86400
-            if not na(pdh) and dHi <= pdh
-                lqAdd(lqP, lqX, lqT, pdh, dI0, "PDH", lqTol)
-            if not na(pdl) and dLo >= pdl
-                lqAdd(lqP, lqX, lqT, pdl, dI0, "PDL", lqTol)
-        if timeframe.in_seconds() < 604800
-            if not na(pwh) and wHi <= pwh
-                lqAdd(lqP, lqX, lqT, pwh, wI0, "PWH", lqTol)
-            if not na(pwl) and wLo >= pwl
-                lqAdd(lqP, lqX, lqT, pwl, wI0, "PWL", lqTol)
         if timeframe.isintraday
             if sA and not na(slA.cHi) and not slA.hiTaken
                 lqAdd(lqP, lqX, lqT, slA.cHi, slA.cI, "Asia H", lqTol)
@@ -827,8 +834,93 @@ if barstate.islast
                         lqU.set(best, true)
                         color lc = above ? lqCU : lqCD
                         float lp = lqP.get(best)
-                        lqLn.push(line.new(lqX.get(best), lp, bar_index + 8, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
-                        lqLb.push(label.new(bar_index + 8, lp, (above ? "BSL  " : "SSL  ") + lqT.get(best) + "  " + str.tostring(lp, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lc, size = size.small))
+                        lqLn.push(line.new(lqX.get(best), lp, bar_index + 26, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
+                        lqLb.push(label.new(bar_index + 26, lp, (above ? "BSL  " : "SSL  ") + lqT.get(best) + "  " + str.tostring(lp, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lc, size = size.small))
+
+// Heatmap: Gewichte der offenen Level je Preiszeile aufsummieren und als Farbbänder zeichnen
+var array<box> hmBx = array.new<box>()
+if barstate.islast
+    while hmBx.size() > 0
+        hmBx.pop().delete()
+    if hmOn
+        float hmA  = nz(dAtrD, nz(msAtr, 0.0) * 8)
+        float hmLo = close - hmSpan * hmA
+        float hmHi = close + hmSpan * hmA
+        float hmH  = (hmHi - hmLo) / hmRows
+        if hmH > 0
+            array<float> hmW = array.new<float>(hmRows, 0.0)
+            array<float> hmP = array.new<float>()
+            array<float> hmG = array.new<float>()
+            if msPhA.size() > 0
+                for k = 0 to msPhA.size() - 1
+                    hmP.push(msPhA.get(k))
+                    hmG.push(1.0)
+            if msPlA.size() > 0
+                for k = 0 to msPlA.size() - 1
+                    hmP.push(msPlA.get(k))
+                    hmG.push(1.0)
+            if timeframe.isintraday
+                if not na(slA.cHi) and not slA.hiTaken
+                    hmP.push(slA.cHi)
+                    hmG.push(1.5)
+                if not na(slA.cLo) and not slA.loTaken
+                    hmP.push(slA.cLo)
+                    hmG.push(1.5)
+                if not na(slL.cHi) and not slL.hiTaken
+                    hmP.push(slL.cHi)
+                    hmG.push(1.5)
+                if not na(slL.cLo) and not slL.loTaken
+                    hmP.push(slL.cLo)
+                    hmG.push(1.5)
+                if not na(slN.cHi) and not slN.hiTaken
+                    hmP.push(slN.cHi)
+                    hmG.push(1.5)
+                if not na(slN.cLo) and not slN.loTaken
+                    hmP.push(slN.cLo)
+                    hmG.push(1.5)
+            if timeframe.in_seconds() < 86400
+                if not na(pdh) and dHi <= pdh
+                    hmP.push(pdh)
+                    hmG.push(2.0)
+                if not na(pdl) and dLo >= pdl
+                    hmP.push(pdl)
+                    hmG.push(2.0)
+            if timeframe.in_seconds() < 604800
+                if not na(pwh) and wHi <= pwh
+                    hmP.push(pwh)
+                    hmG.push(3.0)
+                if not na(pwl) and wLo >= pwl
+                    hmP.push(pwl)
+                    hmG.push(3.0)
+            if timeframe.in_seconds() < 2419200
+                if not na(pmh) and mHi <= pmh
+                    hmP.push(pmh)
+                    hmG.push(4.0)
+                if not na(pml) and mLo >= pml
+                    hmP.push(pml)
+                    hmG.push(4.0)
+            if hmP.size() > 0
+                for k = 0 to hmP.size() - 1
+                    float hmQ = hmP.get(k)
+                    if hmQ > hmLo and hmQ < hmHi
+                        int   hmB = math.min(hmRows - 1, math.floor((hmQ - hmLo) / hmH))
+                        float hmV = hmG.get(k)
+                        hmW.set(hmB, hmW.get(hmB) + hmV)
+                        if hmB > 0
+                            hmW.set(hmB - 1, hmW.get(hmB - 1) + hmV * 0.4)
+                        if hmB < hmRows - 1
+                            hmW.set(hmB + 1, hmW.get(hmB + 1) + hmV * 0.4)
+            float hmMax = hmW.max()
+            if hmMax > 0
+                color hmCLo  = color.new(#3D5AFE, 92)
+                color hmCMid = color.new(#FFC107, 100 - math.round(hmOp * 0.6))
+                color hmCHot = color.new(#FF3D00, 100 - hmOp)
+                for hmJ = 0 to hmRows - 1
+                    float hmS = hmW.get(hmJ)
+                    if hmS > 0
+                        float hmR = hmS / hmMax
+                        color hmC = hmR < 0.5 ? color.from_gradient(hmR, 0.0, 0.5, hmCLo, hmCMid) : color.from_gradient(hmR, 0.5, 1.0, hmCMid, hmCHot)
+                        hmBx.push(box.new(bar_index - hmLook, hmLo + (hmJ + 1) * hmH, bar_index + 6, hmLo + hmJ * hmH, xloc = xloc.bar_index, border_color = color(na), bgcolor = hmC))
 
 // =====================================================================
 // 8 · VWAP UND VORTAGES-SCHLUSS (Referenzen der Profis)
@@ -851,17 +943,193 @@ plot(showVw and vwBd ? vwL2 : na, "VWAP −2σ", color.new(vwC, 75), 1, plot.sty
 
 pdc = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
 var line  pdcLn = na
-var label pdcLb = na
-var label vwLb  = na
 if barstate.islast
     if not na(pdcLn)
         pdcLn.delete()
-    if not na(pdcLb)
-        pdcLb.delete()
-    if not na(vwLb)
-        vwLb.delete()
     if pdcOn and not na(pdc) and timeframe.in_seconds() < 86400
         pdcLn := line.new(dI0, pdc, bar_index + 8, pdc, xloc = xloc.bar_index, color = color.new(pdcC, 30), width = 1, style = line.style_dotted)
-        pdcLb := label.new(bar_index + 8, pdc, "PDC  " + str.tostring(pdc, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = pdcC, size = size.small)
+
+// =====================================================================
+// 9 · HOCH UND TIEF VON VORTAG, VORWOCHE, VORMONAT
+// =====================================================================
+grpP = "9 · Hoch/Tief Vortag · Vorwoche · Vormonat"
+pvD  = input.bool(true, "Vortag (PDH / PDL)", inline = "pd", group = grpP)
+pvDC = input.color(color.new(#B0BEC5, 0), "", inline = "pd", group = grpP)
+pvW  = input.bool(true, "Vorwoche (PWH / PWL)", inline = "pw", group = grpP)
+pvWC = input.color(color.new(#64B5F6, 0), "", inline = "pw", group = grpP)
+pvM  = input.bool(true, "Vormonat (PMH / PML)", inline = "pm", group = grpP)
+pvMC = input.color(color.new(#CE93D8, 0), "", inline = "pm", group = grpP)
+pvTk = input.bool(true, "Geholte Level abgeschwächt weiter zeigen (✓)", group = grpP, tooltip = "An: Ein geholtes Level bleibt als dünne gepunktete Linie mit ✓ stehen, weil es oft noch als Unterstützung/Widerstand reagiert. Aus: Es verschwindet.")
+
+// Beschriftung rechts: liegen Level fast auf demselben Preis, werden die Namen zusammengefasst
+lvAdd(array<float> P, array<string> T, array<color> C, float p, string t, color c, float tol) =>
+    int hit = -1
+    if P.size() > 0
+        for k = 0 to P.size() - 1
+            if math.abs(P.get(k) - p) <= tol
+                hit := k
+                break
+    if hit >= 0
+        T.set(hit, T.get(hit) + " + " + t)
+    else
+        P.push(p)
+        T.push(t)
+        C.push(c)
+    hit
+
+pvDraw(array<line> L, array<float> P, array<string> T, array<color> C, float lv, bool taken, int x0, color c, string t, float tol) =>
+    if not na(lv) and not na(x0) and (not taken or pvTk)
+        L.push(line.new(x0, lv, bar_index + 8, lv, xloc = xloc.bar_index, color = color.new(c, taken ? 65 : 0), width = taken ? 1 : 2, style = taken ? line.style_dotted : line.style_solid))
+        lvAdd(P, T, C, lv, taken ? t + " ✓" : t, c, tol)
+    0
+
+var array<line>  pvLn = array.new<line>()
+var array<label> pvLb = array.new<label>()
+if barstate.islast
+    while pvLn.size() > 0
+        pvLn.pop().delete()
+    while pvLb.size() > 0
+        pvLb.pop().delete()
+    array<float>  lvP = array.new<float>()
+    array<string> lvT = array.new<string>()
+    array<color>  lvC = array.new<color>()
+    float lvTol = nz(msAtr, 0.0) * 0.15
+    int   pvTf  = timeframe.in_seconds()
     if showVw and not na(vw)
-        vwLb := label.new(bar_index + 8, vw, "VWAP  " + str.tostring(vw, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = vwC, size = size.small)
+        lvAdd(lvP, lvT, lvC, vw, "VWAP", vwC, lvTol)
+    if pdcOn and not na(pdc) and pvTf < 86400
+        lvAdd(lvP, lvT, lvC, pdc, "PDC", pdcC, lvTol)
+    if pvD and pvTf < 86400
+        pvDraw(pvLn, lvP, lvT, lvC, pdh, dHi > pdh, dI0, pvDC, "PDH", lvTol)
+        pvDraw(pvLn, lvP, lvT, lvC, pdl, dLo < pdl, dI0, pvDC, "PDL", lvTol)
+    if pvW and pvTf < 604800
+        pvDraw(pvLn, lvP, lvT, lvC, pwh, wHi > pwh, wI0, pvWC, "PWH", lvTol)
+        pvDraw(pvLn, lvP, lvT, lvC, pwl, wLo < pwl, wI0, pvWC, "PWL", lvTol)
+    if pvM and pvTf < 2419200
+        pvDraw(pvLn, lvP, lvT, lvC, pmh, mHi > pmh, mI0, pvMC, "PMH", lvTol)
+        pvDraw(pvLn, lvP, lvT, lvC, pml, mLo < pml, mI0, pvMC, "PML", lvTol)
+    if lvP.size() > 0
+        for k = 0 to lvP.size() - 1
+            pvLb.push(label.new(bar_index + 8, lvP.get(k), lvT.get(k) + "  " + str.tostring(lvP.get(k), format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lvC.get(k), size = size.small))
+
+// =====================================================================
+// 10 · INVERSE FAIR VALUE GAPS (IFVG)
+// =====================================================================
+grpI  = "10 · Inverse FVG (IFVG)"
+ifOn  = input.bool(true, "Inverse FVG anzeigen", group = grpI, tooltip = "Eine Fair Value Gap, durch die der Kurs mit einem Schlusskurs gebrochen ist, dreht ihre Rolle: Eine gebrochene Aufwärts-Lücke wird zum Widerstand (rot), eine gebrochene Abwärts-Lücke zur Unterstützung (grün). Sie verschwindet, wenn der Kurs auf der anderen Seite wieder hindurch schließt.")
+ifN   = input.int(2, "Je Richtung die letzten …", minval = 1, maxval = 6, group = grpI)
+ifMin = input.float(0.25, "Mindestgröße der Lücke (× ATR 14)", minval = 0.0, maxval = 2.0, step = 0.05, group = grpI, tooltip = "Mini-Lücken zählen nicht. 0,25 = ein Viertel der durchschnittlichen Kerzenspanne.")
+ifAge = input.int(300, "Höchstalter (Kerzen)", minval = 20, maxval = 2000, group = grpI)
+ifSig = input.bool(true, "Dreieck beim Retest (Abweisung aus der IFVG)", group = grpI, tooltip = "Eine Kerze läuft in die IFVG und schließt in Bruchrichtung wieder heraus. Nur der erste Retest je IFVG.")
+ifFrg = input.bool(true, "Retest nur in Freigabe-Richtung", group = grpI, tooltip = "Dreieck und Alarm nur, wenn die Zeile Freigabe (1T/4H/1H) dieselbe Richtung zeigt.")
+ifCU  = input.color(color.new(#26A69A, 78), "Farben: Unterstützung / Widerstand", inline = "ic", group = grpI)
+ifCD  = input.color(color.new(#EF5350, 78), "", inline = "ic", group = grpI)
+
+// offene Lücken (Kandidaten) und aktive IFVG
+var array<float> igT = array.new<float>()
+var array<float> igB = array.new<float>()
+var array<int>   igD = array.new<int>()
+var array<int>   igI = array.new<int>()
+var array<float> ivT = array.new<float>()
+var array<float> ivB = array.new<float>()
+var array<int>   ivD = array.new<int>()
+var array<int>   ivI = array.new<int>()
+var array<box>   ivX = array.new<box>()
+var array<bool>  ivR = array.new<bool>()
+bool ifSigL = false
+bool ifSigS = false
+
+// a) aktive IFVG: ungültig, zu alt oder Retest?
+if ivD.size() > 0
+    for k = ivD.size() - 1 to 0
+        int   ifDr = ivD.get(k)
+        float ifZt = ivT.get(k)
+        float ifZb = ivB.get(k)
+        bool  ifDead = (ifDr == 1 and close < ifZb) or (ifDr == -1 and close > ifZt) or bar_index - ivI.get(k) > ifAge
+        if ifDead
+            ivX.get(k).delete()
+            ivT.remove(k)
+            ivB.remove(k)
+            ivD.remove(k)
+            ivI.remove(k)
+            ivX.remove(k)
+            ivR.remove(k)
+        else
+            ivX.get(k).set_right(bar_index)
+            if not ivR.get(k)
+                if ifDr == 1 and low <= ifZt and close > ifZt and close > open
+                    ivR.set(k, true)
+                    ifSigL := true
+                else if ifDr == -1 and high >= ifZb and close < ifZb and close < open
+                    ivR.set(k, true)
+                    ifSigS := true
+
+// b) Lücke mit Schlusskurs durchbrochen -> wird zur IFVG (Rolle gedreht)
+if igD.size() > 0
+    for k = igD.size() - 1 to 0
+        int ifGd = igD.get(k)
+        if (ifGd == 1 and close < igB.get(k)) or (ifGd == -1 and close > igT.get(k))
+            if ifOn
+                color ifCol = ifGd == 1 ? ifCD : ifCU
+                ivT.push(igT.get(k))
+                ivB.push(igB.get(k))
+                ivD.push(-ifGd)
+                ivI.push(bar_index)
+                ivR.push(false)
+                ivX.push(box.new(igI.get(k), igT.get(k), bar_index, igB.get(k), xloc = xloc.bar_index, border_color = color(na), bgcolor = ifCol, text = "IFVG", text_size = size.tiny, text_color = color.new(ifCol, 20), text_halign = text.align_right))
+            igT.remove(k)
+            igB.remove(k)
+            igD.remove(k)
+            igI.remove(k)
+        else if bar_index - igI.get(k) > ifAge
+            igT.remove(k)
+            igB.remove(k)
+            igD.remove(k)
+            igI.remove(k)
+
+// c) neue Lücken merken
+if bar_index >= 2
+    float ifMinSz = ifMin * nz(msAtr, 0.0)
+    if low > high[2] and low - high[2] >= ifMinSz
+        igT.push(low)
+        igB.push(high[2])
+        igD.push(1)
+        igI.push(bar_index - 2)
+    else if high < low[2] and low[2] - high >= ifMinSz
+        igT.push(low[2])
+        igB.push(high)
+        igD.push(-1)
+        igI.push(bar_index - 2)
+    while igD.size() > 60
+        igT.shift()
+        igB.shift()
+        igD.shift()
+        igI.shift()
+
+// d) je Richtung nur die letzten
+for ifSd = 0 to 1
+    int ifWant = ifSd == 0 ? 1 : -1
+    int ifCnt = 0
+    if ivD.size() > 0
+        for k = 0 to ivD.size() - 1
+            if ivD.get(k) == ifWant
+                ifCnt += 1
+    while ifCnt > ifN
+        for k = 0 to ivD.size() - 1
+            if ivD.get(k) == ifWant
+                ivX.get(k).delete()
+                ivT.remove(k)
+                ivB.remove(k)
+                ivD.remove(k)
+                ivI.remove(k)
+                ivX.remove(k)
+                ivR.remove(k)
+                break
+        ifCnt -= 1
+
+ifOkL = ifOn and ifSig and ifSigL and (not ifFrg or frg == 1)
+ifOkS = ifOn and ifSig and ifSigS and (not ifFrg or frg == -1)
+plotshape(ifOkL, "IFVG-Retest Long", shape.triangleup, location.belowbar, color.new(ifCU, 0), size = size.tiny, display = display.pane)
+plotshape(ifOkS, "IFVG-Retest Short", shape.triangledown, location.abovebar, color.new(ifCD, 0), size = size.tiny, display = display.pane)
+alertcondition(ifOkL, "TC IFVG-Retest Long", "IFVG-Retest Long (in Freigabe-Richtung)")
+alertcondition(ifOkS, "TC IFVG-Retest Short", "IFVG-Retest Short (in Freigabe-Richtung)")
