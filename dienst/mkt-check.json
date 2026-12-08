@@ -1,292 +1,292 @@
 {
-  "at": "2026-11-17T19:45:21.262Z",
+  "at": "2026-12-08T15:13:12.614Z",
   "url": "https://value-slip.75rk4v4jg4.workers.dev",
   "checks": [
     {
       "what": "EURUSD=X 15m",
-      "status": 200,
-      "ms": 702,
-      "n": 464,
-      "last": 1.1014,
-      "err": ""
+      "status": 429,
+      "ms": 194,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "EURUSD=X 60m",
       "status": 200,
-      "ms": 644,
-      "n": 525,
-      "last": 1.1014,
+      "ms": 155,
+      "n": 521,
+      "last": 1.0854,
       "err": ""
     },
     {
       "what": "EURUSD=X 1d",
-      "status": 200,
-      "ms": 479,
-      "n": 522,
-      "last": 1.1014,
-      "err": ""
+      "status": 429,
+      "ms": 503,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "GBPUSD=X 15m",
-      "status": 200,
-      "ms": 366,
-      "n": 464,
-      "last": 1.3221,
-      "err": ""
+      "status": 429,
+      "ms": 529,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "GBPUSD=X 60m",
       "status": 200,
-      "ms": 624,
-      "n": 525,
-      "last": 1.3221,
+      "ms": 153,
+      "n": 521,
+      "last": 1.2988,
       "err": ""
     },
     {
       "what": "GBPUSD=X 1d",
       "status": 200,
-      "ms": 355,
+      "ms": 911,
       "n": 522,
-      "last": 1.3221,
+      "last": 1.2988,
       "err": ""
     },
     {
       "what": "JPY=X 15m",
-      "status": 200,
-      "ms": 650,
-      "n": 465,
-      "last": 159.296,
-      "err": ""
+      "status": 429,
+      "ms": 72,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "JPY=X 60m",
-      "status": 200,
-      "ms": 350,
-      "n": 525,
-      "last": 159.296,
-      "err": ""
+      "status": 429,
+      "ms": 65,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "JPY=X 1d",
-      "status": 200,
-      "ms": 357,
-      "n": 522,
-      "last": 159.296,
-      "err": ""
+      "status": 429,
+      "ms": 77,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "GC=F 15m",
-      "status": 200,
-      "ms": 346,
-      "n": 444,
-      "last": 3855.7,
-      "err": ""
+      "status": 429,
+      "ms": 69,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "GC=F 60m",
       "status": 200,
-      "ms": 676,
-      "n": 623,
-      "last": 3855.6,
+      "ms": 95,
+      "n": 575,
+      "last": 3812,
       "err": ""
     },
     {
       "what": "GC=F 1d",
       "status": 200,
-      "ms": 673,
+      "ms": 570,
       "n": 505,
-      "last": 3855.6,
+      "last": 3812,
       "err": ""
     },
     {
       "what": "SI=F 15m",
       "status": 200,
-      "ms": 345,
-      "n": 444,
-      "last": 47.3,
+      "ms": 76,
+      "n": 426,
+      "last": 45.44,
       "err": ""
     },
     {
       "what": "SI=F 60m",
-      "status": 200,
-      "ms": 448,
-      "n": 623,
-      "last": 47.3,
-      "err": ""
+      "status": 429,
+      "ms": 474,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "SI=F 1d",
       "status": 200,
-      "ms": 324,
+      "ms": 87,
       "n": 505,
-      "last": 47.3,
+      "last": 45.44,
       "err": ""
     },
     {
       "what": "CL=F 15m",
       "status": 200,
-      "ms": 583,
-      "n": 444,
-      "last": 85.97,
+      "ms": 107,
+      "n": 426,
+      "last": 81.8,
       "err": ""
     },
     {
       "what": "CL=F 60m",
       "status": 200,
-      "ms": 624,
-      "n": 623,
-      "last": 85.97,
+      "ms": 631,
+      "n": 575,
+      "last": 81.8,
       "err": ""
     },
     {
       "what": "CL=F 1d",
-      "status": 200,
-      "ms": 791,
-      "n": 505,
-      "last": 85.97,
-      "err": ""
+      "status": 429,
+      "ms": 71,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "^GDAXI 15m",
       "status": 200,
-      "ms": 314,
-      "n": 171,
-      "last": 26045.37,
+      "ms": 92,
+      "n": 165,
+      "last": 25820.14,
       "err": ""
     },
     {
       "what": "^GDAXI 60m",
-      "status": 200,
-      "ms": 712,
-      "n": 199,
-      "last": 26045.37,
-      "err": ""
+      "status": 429,
+      "ms": 75,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "^GDAXI 1d",
       "status": 200,
-      "ms": 437,
+      "ms": 87,
       "n": 506,
-      "last": 26045.37,
+      "last": 25820.14,
       "err": ""
     },
     {
       "what": "^NDX 15m",
-      "status": 200,
-      "ms": 338,
-      "n": 127,
-      "last": 26882.174,
-      "err": ""
+      "status": 429,
+      "ms": 1613,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "^NDX 60m",
       "status": 200,
-      "ms": 314,
-      "n": 154,
-      "last": 26882.174,
+      "ms": 91,
+      "n": 140,
+      "last": 26564.654,
       "err": ""
     },
     {
       "what": "^NDX 1d",
       "status": 200,
-      "ms": 310,
+      "ms": 76,
       "n": 501,
-      "last": 26882.174,
+      "last": 26564.654,
       "err": ""
     },
     {
       "what": "^GSPC 15m",
       "status": 200,
-      "ms": 349,
-      "n": 127,
-      "last": 7325.5,
+      "ms": 90,
+      "n": 108,
+      "last": 7233.2,
       "err": ""
     },
     {
       "what": "^GSPC 60m",
       "status": 200,
-      "ms": 812,
-      "n": 154,
-      "last": 7325.51,
+      "ms": 91,
+      "n": 140,
+      "last": 7233.2,
       "err": ""
     },
     {
       "what": "^GSPC 1d",
-      "status": 200,
-      "ms": 655,
-      "n": 501,
-      "last": 7325.51,
-      "err": ""
+      "status": 429,
+      "ms": 75,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "SAP.DE 15m",
       "status": 200,
-      "ms": 334,
-      "n": 171,
-      "last": 201.5,
+      "ms": 91,
+      "n": 165,
+      "last": 193.36,
       "err": ""
     },
     {
       "what": "SAP.DE 60m",
-      "status": 200,
-      "ms": 574,
-      "n": 199,
-      "last": 201.5,
-      "err": ""
+      "status": 429,
+      "ms": 52,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "SAP.DE 1d",
-      "status": 200,
-      "ms": 353,
-      "n": 506,
-      "last": 201.5,
-      "err": ""
+      "status": 429,
+      "ms": 44,
+      "n": 0,
+      "last": null,
+      "err": "Edge: Too Many Requests"
     },
     {
       "what": "NVDA 15m",
       "status": 200,
-      "ms": 152,
-      "n": 127,
-      "last": 153.617,
+      "ms": 1033,
+      "n": 108,
+      "last": 130.99,
       "err": ""
     },
     {
       "what": "NVDA 60m",
       "status": 200,
-      "ms": 313,
-      "n": 154,
-      "last": 153.61,
+      "ms": 505,
+      "n": 140,
+      "last": 130.99,
       "err": ""
     },
     {
       "what": "NVDA 1d",
       "status": 200,
-      "ms": 310,
+      "ms": 353,
       "n": 501,
-      "last": 153.61,
+      "last": 130.96,
       "err": ""
     },
     {
       "what": "Kalender",
       "status": 200,
-      "n": 125,
+      "n": 103,
       "err": "",
       "sample": [
         {
-          "title": "BusinessNZ Services Index",
-          "country": "NZD",
-          "date": "2026-11-15T16:30:00-05:00",
+          "title": "ANZ Job Advertisements m/m",
+          "country": "AUD",
+          "date": "2026-12-06T19:29:00-05:00",
           "impact": "Low",
           "forecast": "",
-          "previous": "50.9"
+          "previous": "2.2%"
         },
         {
-          "title": "Prelim GDP Price Index y/y",
-          "country": "JPY",
-          "date": "2026-11-15T18:50:00-05:00",
+          "title": "ANZ Job Advertisements m/m",
+          "country": "AUD",
+          "date": "2026-12-06T19:30:00-05:00",
           "impact": "Low",
-          "forecast": "2.6%",
-          "previous": "2.6%"
+          "forecast": "",
+          "previous": "4.1%"
         }
       ]
     },
@@ -295,12 +295,12 @@
       "status": 200,
       "n": 160,
       "sample": {
-        "report_date_as_yyyy_mm_dd": "2026-11-10T00:00:00.000",
-        "noncomm_positions_long_all": "227478",
-        "noncomm_positions_short_all": "363874",
-        "comm_positions_long_all": "488832",
-        "comm_positions_short_all": "384210",
-        "open_interest_all": "854705"
+        "report_date_as_yyyy_mm_dd": "2026-12-01T00:00:00.000",
+        "noncomm_positions_long_all": "237157",
+        "noncomm_positions_short_all": "332251",
+        "comm_positions_long_all": "536119",
+        "comm_positions_short_all": "473311",
+        "open_interest_all": "914133"
       },
       "err": ""
     },
@@ -309,12 +309,12 @@
       "status": 200,
       "n": 160,
       "sample": {
-        "report_date_as_yyyy_mm_dd": "2026-11-10T00:00:00.000",
-        "noncomm_positions_long_all": "226234",
-        "noncomm_positions_short_all": "36127",
-        "comm_positions_long_all": "70463",
-        "comm_positions_short_all": "287985",
-        "open_interest_all": "404725"
+        "report_date_as_yyyy_mm_dd": "2026-12-01T00:00:00.000",
+        "noncomm_positions_long_all": "205002",
+        "noncomm_positions_short_all": "53764",
+        "comm_positions_long_all": "50639",
+        "comm_positions_short_all": "222229",
+        "open_interest_all": "349733"
       },
       "err": ""
     },
@@ -323,12 +323,12 @@
       "status": 200,
       "n": 160,
       "sample": {
-        "report_date_as_yyyy_mm_dd": "2026-11-10T00:00:00.000",
-        "noncomm_positions_long_all": "211412",
-        "noncomm_positions_short_all": "350046",
-        "comm_positions_long_all": "1479734",
-        "comm_positions_short_all": "1465040",
-        "open_interest_all": "2017687"
+        "report_date_as_yyyy_mm_dd": "2026-12-01T00:00:00.000",
+        "noncomm_positions_long_all": "284238",
+        "noncomm_positions_short_all": "325648",
+        "comm_positions_long_all": "1462857",
+        "comm_positions_short_all": "1546541",
+        "open_interest_all": "2093279"
       },
       "err": ""
     },
@@ -337,39 +337,20 @@
       "status": 200,
       "n": 160,
       "sample": {
-        "report_date_as_yyyy_mm_dd": "2026-11-10T00:00:00.000",
-        "noncomm_positions_long_all": "79072",
-        "noncomm_positions_short_all": "49941",
-        "comm_positions_long_all": "155255",
-        "comm_positions_short_all": "205070",
-        "open_interest_all": "288717"
+        "report_date_as_yyyy_mm_dd": "2026-12-01T00:00:00.000",
+        "noncomm_positions_long_all": "75815",
+        "noncomm_positions_short_all": "60054",
+        "comm_positions_long_all": "175204",
+        "comm_positions_short_all": "215445",
+        "open_interest_all": "311327"
       },
       "err": ""
     },
     {
       "what": "Suche",
-      "status": 200,
-      "sample": [
-        {
-          "symbol": "RHM.DE",
-          "name": "RHEINMETALL AG                I",
-          "type": "EQUITY",
-          "exch": "XETRA"
-        },
-        {
-          "symbol": "RNMBY",
-          "name": "Rheinmetall AG",
-          "type": "EQUITY",
-          "exch": "OTC Markets"
-        },
-        {
-          "symbol": "RHM.F",
-          "name": "RHEINMETALL AG                I",
-          "type": "EQUITY",
-          "exch": "Frankfurt"
-        }
-      ],
-      "err": ""
+      "status": 429,
+      "sample": null,
+      "err": "Suche nicht erreichbar"
     }
   ]
 }
