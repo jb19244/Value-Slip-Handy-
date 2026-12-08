@@ -3834,7 +3834,11 @@ async function tradeRoute(request, headers, env, nowMs) {
   }
   if (path === '/trade/health' && request.method === 'GET') {
     const h = (await env.VS.get('trade', 'json')) || {}, age = h.hb ? Math.round((nowMs - h.hb) / 60e3) : null, wd = h.wd || {};
-    return jsonData({ ok: age != null && age < 45 && !wd.dataSent, age, push: !!(h.on && validSub(h.sub)), data: !wd.dataSince, dataSince: wd.dataSince || null, news: wd.tv || null, gh: (wd.gh || []).map((g) => g.name + ': ' + g.c), ver: WORKER_VER }, headers);
+    const lg = (h.log || []).filter((x) => x && x.at), sentLog = lg.filter((x) => !x.quiet), quiet7 = lg.filter((x) => x.quiet && nowMs - x.at < 7 * 864e5).length;
+    // Diagnose ohne persoenliche Daten: Sperre, Gefahr-Stufe, letzte verschickte Meldung, still unterdrueckte Signale
+    const diag = { lock: h.lock && h.lock.until > nowMs ? { kind: h.lock.kind || '', until: new Date(h.lock.until).toISOString() } : null, lockSkip: h.lockSkip || 0, gefahr: h.gefahr ? h.gefahr.level : null,
+      lastPush: sentLog.length ? new Date(Math.max(...sentLog.map((x) => x.at))).toISOString() : null, quiet7, minWin: h.minWin || 0, quality: h.quality || null, scan: h.scan !== false };
+    return jsonData({ ok: age != null && age < 45 && !wd.dataSent, age, push: !!(h.on && validSub(h.sub)), data: !wd.dataSince, dataSince: wd.dataSince || null, news: wd.tv || null, gh: (wd.gh || []).map((g) => g.name + ': ' + g.c), ver: WORKER_VER, diag }, headers);
   }
   if (path === '/trade/widget' && request.method === 'GET') {
     const k = request.headers.get('X-Widget-Key') || '', h = (await env.VS.get('trade', 'json')) || {};
