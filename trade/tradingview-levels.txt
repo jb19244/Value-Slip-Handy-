@@ -940,6 +940,8 @@ vwBd  = input.bool(false, "Bänder ±1 und ±2 Standardabweichungen", group = gr
 vwC   = input.color(color.new(#E0E0E0, 0), "Farbe VWAP", group = grpW)
 pdcOn = input.bool(true, "Vortages-Schluss (PDC)", group = grpW)
 pdcC  = input.color(color.new(#BDBDBD, 0), "Farbe PDC", group = grpW)
+e200On = input.bool(true, "200-Tage-Linie (EMA 200, Tageschart)", group = grpW, tooltip = "Der große Trendkontext: darüber eher Käufer-, darunter eher Verkäufer-Markt. Wird von so vielen beachtet, dass sie selbst als Level wirkt. Wert der letzten abgeschlossenen Tageskerze.")
+e200C  = input.color(color.new(#80DEEA, 0), "Farbe 200-Tage-Linie", group = grpW)
 
 [vw, vwU1, vwL1] = ta.vwap(hlc3, chD, 1)
 [vw2, vwU2, vwL2] = ta.vwap(hlc3, chD, 2)
@@ -951,6 +953,7 @@ plot(showVw and vwBd ? vwU2 : na, "VWAP +2σ", color.new(vwC, 75), 1, plot.style
 plot(showVw and vwBd ? vwL2 : na, "VWAP −2σ", color.new(vwC, 75), 1, plot.style_linebr)
 
 pdc = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
+e200 = request.security(syminfo.tickerid, "D", ta.ema(close, 200)[1], lookahead = barmerge.lookahead_on)
 var line  pdcLn = na
 if barstate.islast
     if not na(pdcLn)
@@ -969,7 +972,7 @@ vpW   = input.bool(true, "Vorwoche", inline = "vw", group = grpVP)
 vpWC  = input.color(color.new(#FFA726, 0), "", inline = "vw", group = grpVP)
 vpM   = input.bool(true, "Vormonat", inline = "vm", group = grpVP)
 vpMC  = input.color(color.new(#F06292, 0), "", inline = "vm", group = grpVP)
-vpVaS = input.bool(true, "VAH / VAL anzeigen", group = grpVP, tooltip = "Im Profil Desk nur für den Vortag.")
+vpVaS = input.bool(true, "VAH / VAL anzeigen", group = grpVP, tooltip = "Im Profil Desk: Vortag immer, Vorwoche ab dem 1-Std-Chart, Vormonat ab dem 4-Std-Chart.")
 vpVA  = input.int(70, "Value Area (%)", minval = 50, maxval = 90, group = grpVP)
 vpRows = input.int(50, "Profil-Auflösung (Zeilen)", minval = 20, maxval = 120, group = grpVP)
 vpNk  = input.bool(true, "Naked POCs (vom Kurs noch nicht berührt)", group = grpVP, tooltip = "POCs früherer Tage, die der Kurs seitdem nicht mehr berührt hat. Sie wirken oft wie ein Magnet. Im Profil Desk nur der nächste darüber und darunter.")
@@ -1179,6 +1182,9 @@ if barstate.islast
         lvAdd(lvP, lvT, lvC, vw, "VWAP", vwC, lvTol)
     if pdcOn and not na(pdc) and pvTf < 86400
         lvAdd(lvP, lvT, lvC, pdc, "PDC", pdcC, lvTol)
+    if e200On and not na(e200) and pvTf <= 86400
+        pvLn.push(line.new(bar_index - 30, e200, bar_index + 8, e200, xloc = xloc.bar_index, color = e200C, width = 2, style = line.style_dotted))
+        lvAdd(lvP, lvT, lvC, e200, "EMA 200 Tag", e200C, lvTol)
     if pvD and pvTf < 86400
         pvDraw(pvLn, lvP, lvT, lvC, pdh, dHi > pdh, dI0, pvDC, "PDH", lvTol)
         pvDraw(pvLn, lvP, lvT, lvC, pdl, dLo < pdl, dI0, pvDC, "PDL", lvTol)
@@ -1201,17 +1207,17 @@ if barstate.islast
         if vpW and pvTf < 604800 and not na(vpPW.poc)
             pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.poc, bar_index + 8, vpPW.poc, xloc = xloc.bar_index, color = vpWC, width = 2))
             lvAdd(lvP, lvT, lvC, vpPW.poc, "POC Woche", vpWC, lvTol)
-            if vpVaS and not vDesk
-                pvLn.push(line.new(vpPW.x0, vpPW.vah, bar_index + 8, vpPW.vah, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
-                pvLn.push(line.new(vpPW.x0, vpPW.val, bar_index + 8, vpPW.val, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
+            if vpVaS and (not vDesk or pvTf >= 3600)
+                pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.vah, bar_index + 8, vpPW.vah, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
+                pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.val, bar_index + 8, vpPW.val, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
                 lvAdd(lvP, lvT, lvC, vpPW.vah, "VAH Woche", vpWC, lvTol)
                 lvAdd(lvP, lvT, lvC, vpPW.val, "VAL Woche", vpWC, lvTol)
         if vpM and pvTf < 2419200 and not na(vpPM.poc)
             pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.poc, bar_index + 8, vpPM.poc, xloc = xloc.bar_index, color = vpMC, width = 2))
             lvAdd(lvP, lvT, lvC, vpPM.poc, "POC Monat", vpMC, lvTol)
-            if vpVaS and not vDesk
-                pvLn.push(line.new(vpPM.x0, vpPM.vah, bar_index + 8, vpPM.vah, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
-                pvLn.push(line.new(vpPM.x0, vpPM.val, bar_index + 8, vpPM.val, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
+            if vpVaS and (not vDesk or pvTf >= 14400)
+                pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.vah, bar_index + 8, vpPM.vah, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
+                pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.val, bar_index + 8, vpPM.val, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
                 lvAdd(lvP, lvT, lvC, vpPM.vah, "VAH Monat", vpMC, lvTol)
                 lvAdd(lvP, lvT, lvC, vpPM.val, "VAL Monat", vpMC, lvTol)
         if vpSsOn
