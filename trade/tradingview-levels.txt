@@ -1484,3 +1484,130 @@ if barstate.islast
                     color zf = fresh ? zc : color.new(zc, math.min(100, color.t(zc) + 10))
                     string zt2 = (want == 1 ? "Demand" : "Supply") + sdLab + (fresh ? " · frisch" : " · 1× getestet")
                     sdBx.push(box.new(vDesk ? math.max(zX.get(best), bar_index - 30) : zX.get(best), zT.get(best), bar_index + 8, zB.get(best), xloc = xloc.bar_index, border_color = color.new(zc, fresh ? 40 : 70), border_width = 1, border_style = fresh ? line.style_solid : line.style_dotted, bgcolor = zf, text = zt2, text_size = size.tiny, text_color = color.new(zc, 10), text_halign = text.align_left, text_valign = text.align_center))
+
+// =====================================================================
+// 13 · VOLUMENPROFIL RECHTS (SICHTBARER BEREICH)
+// Wie das Visible-Range-Profil: rechnet über alle Kerzen, die gerade auf dem Bildschirm sind,
+// und rechnet beim Scrollen und Zoomen neu. Für die Genauigkeit werden die Kerzen einer kleineren
+// Zeiteinheit verwendet (z. B. 1-Min-Kerzen auf dem 15-Min-Chart), wo sie verfügbar sind.
+// =====================================================================
+grpVR  = "13 · Volumenprofil rechts (sichtbarer Bereich)"
+vrOn   = input.bool(true, "Volumenprofil rechts anzeigen", group = grpVR, tooltip = "Graues Profil am rechten Rand über den sichtbaren Bereich. Zeigt auf einen Blick, wo viel (breit) und wo wenig (schmal) gehandelt wurde. Rechnet beim Scrollen und Zoomen neu.")
+vrRows = input.int(150, "Auflösung (Zeilen)", minval = 30, maxval = 250, group = grpVR, tooltip = "Mehr Zeilen = feinere Striche. 150 entspricht etwa dem Bild mit den feinen Linien.")
+vrPrec = input.bool(true, "Genauer: Kerzen aus kleinerer Zeiteinheit", group = grpVR, tooltip = "15 Min → 1 Min, 1 Std → 5 Min, 4 Std → 15 Min, Tag → 1 Std. Wo TradingView für ältere Kerzen keine kleineren Daten liefert, wird die Chart-Kerze verwendet. Bei langsamem Chart ausschalten.")
+vrW    = input.int(35, "Breite (Kerzen)", minval = 10, maxval = 150, group = grpVR)
+vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grpVR, tooltip = "Platz für die Beschriftungen der Level. Das Profil endet am rechten Rand dieses Abstands plus Breite.")
+vrCol  = input.color(color.new(#9E9E9E, 55), "Farbe Profil", group = grpVR)
+vrVA   = input.bool(false, "Value Area etwas heller hervorheben", group = grpVR)
+vrPoc  = input.bool(true, "POC des sichtbaren Bereichs als feine Linie", group = grpVR)
+
+int    vrTfS = timeframe.in_seconds()
+string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 900 ? "1" : vrTfS <= 3600 ? "5" : vrTfS <= 14400 ? "15" : vrTfS <= 86400 ? "60" : "240"
+bool   vrUseL = vrOn and vrPrec and vrLtf != ""
+[vrAH, vrAL, vrAV] = request.security_lower_tf(syminfo.tickerid, vrUseL ? vrLtf : timeframe.period, [high, low, volume])
+
+// gespeicherte Teilstücke (je Kerze entweder die kleineren Kerzen oder die Kerze selbst)
+var array<float> vrH = array.new<float>()
+var array<float> vrL = array.new<float>()
+var array<float> vrV = array.new<float>()
+var array<int>   vrT = array.new<int>()
+vrPut(array<float> H, array<float> L, array<float> V, array<int> T, array<float> aH, array<float> aL, array<float> aV, bool useL) =>
+    if useL and aH.size() > 0
+        for k = 0 to aH.size() - 1
+            H.push(aH.get(k))
+            L.push(aL.get(k))
+            V.push(nz(aV.get(k)) > 0 ? aV.get(k) : 1.0)
+            T.push(time)
+    else
+        H.push(high)
+        L.push(low)
+        V.push(nz(volume) > 0 ? volume : 1.0)
+        T.push(time)
+    0
+if vrOn and barstate.isconfirmed
+    vrPut(vrH, vrL, vrV, vrT, vrAH, vrAL, vrAV, vrUseL)
+    while vrH.size() > 60000
+        vrH.shift()
+        vrL.shift()
+        vrV.shift()
+        vrT.shift()
+
+var array<box>  vrBx = array.new<box>()
+var line vrPl = na
+if barstate.islast
+    while vrBx.size() > 0
+        vrBx.pop().delete()
+    if not na(vrPl)
+        vrPl.delete()
+    if vrOn
+        int vrLeft  = chart.left_visible_bar_time
+        int vrRight = chart.right_visible_bar_time
+        // laufende Kerze vorübergehend dazunehmen (sie ist noch nicht gespeichert)
+        array<float> cH = array.new<float>()
+        array<float> cL = array.new<float>()
+        array<float> cV = array.new<float>()
+        array<int>   cT = array.new<int>()
+        if not barstate.isconfirmed
+            vrPut(cH, cL, cV, cT, vrAH, vrAL, vrAV, vrUseL)
+        float vrLo = na
+        float vrHi = na
+        int   vrN  = vrH.size()
+        int   vrI0 = vrN
+        for k = vrN - 1 to 0
+            if k < 0 or vrT.get(k) < vrLeft
+                break
+            vrI0 := k
+        for k = vrI0 to vrN - 1
+            if k >= 0 and k < vrN and vrT.get(k) <= vrRight
+                vrLo := na(vrLo) ? vrL.get(k) : math.min(vrLo, vrL.get(k))
+                vrHi := na(vrHi) ? vrH.get(k) : math.max(vrHi, vrH.get(k))
+        if cH.size() > 0 and time <= vrRight
+            for k = 0 to cH.size() - 1
+                vrLo := na(vrLo) ? cL.get(k) : math.min(vrLo, cL.get(k))
+                vrHi := na(vrHi) ? cH.get(k) : math.max(vrHi, cH.get(k))
+        if not na(vrLo) and vrHi > vrLo
+            float vrSt = (vrHi - vrLo) / vrRows
+            array<float> vrVol = array.new<float>(vrRows, 0.0)
+            for k = vrI0 to vrN - 1
+                if k >= 0 and k < vrN and vrT.get(k) <= vrRight
+                    int   b0 = math.min(vrRows - 1, math.floor((vrL.get(k) - vrLo) / vrSt))
+                    int   b1 = math.min(vrRows - 1, math.floor((vrH.get(k) - vrLo) / vrSt))
+                    float sh = vrV.get(k) / (b1 - b0 + 1)
+                    for j = b0 to b1
+                        vrVol.set(j, vrVol.get(j) + sh)
+            if cH.size() > 0 and time <= vrRight
+                for k = 0 to cH.size() - 1
+                    int   c0 = math.min(vrRows - 1, math.floor((cL.get(k) - vrLo) / vrSt))
+                    int   c1 = math.min(vrRows - 1, math.floor((cH.get(k) - vrLo) / vrSt))
+                    float ch = cV.get(k) / (c1 - c0 + 1)
+                    for j = c0 to c1
+                        vrVol.set(j, vrVol.get(j) + ch)
+            float vrMax = vrVol.max()
+            int   vrPb  = vrVol.indexof(vrMax)
+            // Value Area (70 %) nur für die optionale Hervorhebung
+            int vrUp = vrPb
+            int vrDn = vrPb
+            if vrVA
+                float vrTot = vrVol.sum()
+                float vrAcc = vrMax
+                while vrAcc < vrTot * 0.7 and (vrUp < vrRows - 1 or vrDn > 0)
+                    float vu = vrUp < vrRows - 1 ? vrVol.get(vrUp + 1) : -1.0
+                    float vd = vrDn > 0 ? vrVol.get(vrDn - 1) : -1.0
+                    if vu >= vd
+                        vrUp += 1
+                        vrAcc += vu
+                    else
+                        vrDn -= 1
+                        vrAcc += vd
+            int vrXR = bar_index + vrOff + vrW
+            if vrMax > 0
+                for j = 0 to vrRows - 1
+                    float vj = vrVol.get(j)
+                    if vj > 0
+                        int   ln = math.max(1, math.round(vj / vrMax * vrW))
+                        bool  inVA = vrVA and j >= vrDn and j <= vrUp
+                        color cj = inVA ? color.new(vrCol, math.max(0, color.t(vrCol) - 20)) : vrCol
+                        vrBx.push(box.new(vrXR - ln, vrLo + (j + 1) * vrSt, vrXR, vrLo + j * vrSt, xloc = xloc.bar_index, border_color = color(na), bgcolor = cj))
+                if vrPoc
+                    float vrPocP = vrLo + (vrPb + 0.5) * vrSt
+                    vrPl := line.new(vrXR - vrW, vrPocP, vrXR, vrPocP, xloc = xloc.bar_index, color = color.new(#FFFFFF, 30), width = 1)
