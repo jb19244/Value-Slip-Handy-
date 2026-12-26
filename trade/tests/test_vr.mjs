@@ -153,6 +153,59 @@ check('L: Absorption — Kurs fällt, Käufer dominieren -> ▲; Kurs steigt, Ve
   assert.equal(windowDelta(s, 5, 99, 100, 10), null, 'nichts im Fenster');
 });
 
+// Zonen wie im Pine-Code: POC, VA 70 %, HVN (lokale Spitzen >= 55 %), LVN (Täler <= 35 % zwischen den Spitzen)
+export function zones(vol, Z = 3) {
+  const R = vol.length, mx = Math.max(...vol), pb = vol.indexOf(mx), tot = vol.reduce((a, x) => a + x, 0);
+  let acc = mx, up = pb, dn = pb;
+  while (acc < tot * 0.7 && (up < R - 1 || dn > 0)) { const vu = up < R - 1 ? vol[up + 1] : -1, vd = dn > 0 ? vol[dn - 1] : -1; if (vu >= vd) { up++; acc += vu; } else { dn--; acc += vd; } }
+  const sm = vol.map((_, j) => { let a = 0, c = 0; for (let o = -2; o <= 2; o++) if (j + o >= 0 && j + o < R) { a += vol[j + o]; c++; } return a / c; });
+  const smMax = Math.max(...sm), gap = Math.max(4, Math.round(R / 25)), hv = [pb], lv = [];
+  for (let r = 0; r < Z; r++) {
+    let best = -1, bv = 0;
+    for (let j = 1; j <= R - 2; j++) { const v = sm[j]; if (v >= sm[j - 1] && v > sm[j + 1] && v >= 0.55 * smMax && v > bv && hv.every((h) => Math.abs(h - j) >= gap)) { best = j; bv = v; } }
+    if (best >= 0) hv.push(best);
+  }
+  const hLo = Math.min(...hv), hHi = Math.max(...hv);
+  if (hHi - hLo >= 3) for (let r = 0; r < Z; r++) {
+    let best = -1, lvv = smMax;
+    for (let j = Math.max(1, hLo + 1); j <= Math.min(R - 2, hHi - 1); j++) { const v = sm[j]; if (v <= sm[j - 1] && v < sm[j + 1] && v <= 0.35 * smMax && v < lvv && lv.every((l) => Math.abs(l - j) >= gap)) { best = j; lvv = v; } }
+    if (best >= 0) lv.push(best);
+  }
+  return { poc: pb, vah: up, val: dn, hvn: hv.slice(1), lvn: lv };
+}
+const bump = (R, c, w, h) => Array.from({ length: R }, (_, j) => h * Math.exp(-(((j - c) / w) ** 2)));
+
+check('M: Zwei Volumenberge -> POC auf dem größeren, HVN auf dem kleineren, LVN im Tal dazwischen', () => {
+  const R = 140, a = bump(R, 40, 8, 100), b = bump(R, 100, 8, 70);
+  const vol = a.map((x, j) => x + b[j] + 1);
+  const z = zones(vol);
+  assert.ok(Math.abs(z.poc - 40) <= 1, 'POC ' + z.poc);
+  assert.ok(z.hvn.some((h) => Math.abs(h - 100) <= 2), 'HVN beim zweiten Berg: ' + z.hvn);
+  assert.ok(z.lvn.some((l) => l > 55 && l < 85), 'LVN im Tal: ' + z.lvn);
+});
+
+check('N: Ein einziger Berg -> kein HVN neben dem POC, kein LVN (nichts Erfundenes)', () => {
+  const vol = bump(140, 70, 15, 100).map((x) => x + 1);
+  const z = zones(vol);
+  assert.equal(z.hvn.length, 0);
+  assert.equal(z.lvn.length, 0);
+  assert.ok(z.val < 70 && z.vah > 70);
+});
+
+check('O: Zufallsprofile — Zonen liegen im Profil, Value Area enthält den POC, Abstand zwischen Knoten eingehalten', () => {
+  let seed = 11; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let t = 0; t < 300; t++) {
+    const R = 40 + Math.floor(r() * 180), vol = Array.from({ length: R }, () => r() * 10);
+    for (let k = 0; k < 3; k++) { const c = Math.floor(r() * R), w = 2 + r() * 10, h = 20 + r() * 80; for (let j = 0; j < R; j++) vol[j] += h * Math.exp(-(((j - c) / w) ** 2)); }
+    const z = zones(vol), gap = Math.max(4, Math.round(R / 25));
+    assert.ok(z.val <= z.poc && z.poc <= z.vah);
+    const all = [z.poc, ...z.hvn];
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(Math.abs(all[i] - all[j]) >= gap);
+    for (const l of z.lvn) assert.ok(l > Math.min(...all) && l < Math.max(...all), 'LVN zwischen den Spitzen');
+    assert.ok(z.hvn.length <= 3 && z.lvn.length <= 3);
+  }
+});
+
 if (process.argv[1] && process.argv[1].endsWith('test_vr.mjs')) {
   let failed = 0;
   for (const c of checks) { try { await c.f(); console.log('ok   ' + c.n); } catch (e) { failed++; console.log('FEHL ' + c.n + '\n      ' + e.message); } }
