@@ -1502,8 +1502,8 @@ vrVA   = input.bool(false, "Value Area etwas heller hervorheben", group = grpVR)
 vrPoc  = input.bool(true, "POC des sichtbaren Bereichs als feine Linie", group = grpVR)
 vrDOn  = input.bool(true, "Delta je Preis (Käufer gegen Verkäufer) hinter dem Profil", group = grpVR, tooltip = "Grün = an diesem Preis mehr Kaufvolumen, rot = mehr Verkaufsvolumen. Geschätzt aus den kleineren Kerzen: Volumen einer steigenden Kerze zählt als Kauf, einer fallenden als Verkauf. Echte Orderbuchdaten (Bid/Ask) gibt es für CFDs nicht.")
 vrDW   = input.int(15, "Delta: Breite (Kerzen)", minval = 5, maxval = 60, group = grpVR)
-vrDCU  = input.color(color.new(#26A69A, 25), "Delta: Farben Kauf / Verkauf", inline = "vd", group = grpVR)
-vrDCD  = input.color(color.new(#EF5350, 25), "", inline = "vd", group = grpVR)
+vrDCU  = input.color(color.new(#26A69A, 25), "Delta: Farben Kauf / Verkauf", inline = "vrd", group = grpVR)
+vrDCD  = input.color(color.new(#EF5350, 25), "", inline = "vrd", group = grpVR)
 
 int    vrTfS = timeframe.in_seconds()
 string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 900 ? "1" : vrTfS <= 3600 ? "5" : vrTfS <= 14400 ? "15" : vrTfS <= 86400 ? "60" : "240"
