@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 
 // put: wie vrPut (kleinere Kerzen, sonst die Chart-Kerze)
 export function put(store, bar, sub, useL) {
-  if (useL && sub && sub.length) for (const s of sub) store.push({ h: s.h, l: s.l, v: s.v > 0 ? s.v : 1, t: bar.t });
-  else store.push({ h: bar.h, l: bar.l, v: bar.v > 0 ? bar.v : 1, t: bar.t });
+  if (useL && sub && sub.length) for (const s of sub) store.push({ h: s.h, l: s.l, v: s.v > 0 ? s.v : 1, t: bar.t, b: s.c > s.o ? 1 : s.c < s.o ? 0 : 0.5 });
+  else store.push({ h: bar.h, l: bar.l, v: bar.v > 0 ? bar.v : 1, t: bar.t, b: bar.h > bar.l ? (bar.c - bar.l) / (bar.h - bar.l) : 0.5 });
 }
 export function profile(store, left, right, rows, W) {
   let i0 = store.length;
@@ -14,13 +14,14 @@ export function profile(store, left, right, rows, W) {
   if (!sel.length) return null;
   const lo = Math.min(...sel.map((x) => x.l)), hi = Math.max(...sel.map((x) => x.h));
   if (!(hi > lo)) return null;
-  const st = (hi - lo) / rows, vol = new Array(rows).fill(0);
+  const st = (hi - lo) / rows, vol = new Array(rows).fill(0), del = new Array(rows).fill(0);
   for (const x of sel) {
     const b0 = Math.min(rows - 1, Math.floor((x.l - lo) / st)), b1 = Math.min(rows - 1, Math.floor((x.h - lo) / st));
-    for (let j = b0; j <= b1; j++) vol[j] += x.v / (b1 - b0 + 1);
+    const sh = x.v / (b1 - b0 + 1), sd = sh * (2 * (x.b ?? 0.5) - 1);
+    for (let j = b0; j <= b1; j++) { vol[j] += sh; del[j] += sd; }
   }
   const mx = Math.max(...vol), pb = vol.indexOf(mx);
-  return { lo, hi, vol, poc: lo + (pb + 0.5) * st, len: vol.map((v) => (v > 0 ? Math.max(1, Math.round((v / mx) * W)) : 0)), n: sel.length };
+  return { lo, hi, vol, del, dSumPct: (del.reduce((a, x) => a + x, 0) / vol.reduce((a, x) => a + x, 0)) * 100, poc: lo + (pb + 0.5) * st, len: vol.map((v) => (v > 0 ? Math.max(1, Math.round((v / mx) * W)) : 0)), n: sel.length };
 }
 
 const checks = [];
@@ -67,6 +68,34 @@ check('E: Volumen 0 zählt als 1 (Profil nach Zeit statt leer)', () => {
   const s = []; put(s, { t: 1, h: 2, l: 1, v: 0 }, null, false);
   const p = profile(s, 0, 5, 10, 30);
   assert.ok(Math.abs(p.vol.reduce((x, y) => x + y, 0) - 1) < 1e-9);
+});
+
+check('F: Delta — steigende kleine Kerzen zählen als Kauf (grün), fallende als Verkauf (rot)', () => {
+  const s = [];
+  put(s, { t: 1, h: 102, l: 100, v: 100 }, [{ h: 101, l: 100, v: 60, o: 100, c: 101 }, { h: 102, l: 101, v: 40, o: 102, c: 101 }], true);
+  const p = profile(s, 0, 5, 20, 30);
+  assert.ok(p.del[2] > 0, 'unten Kaufüberhang');
+  assert.ok(p.del[17] < 0, 'oben Verkaufsüberhang');
+  assert.ok(Math.abs(p.dSumPct - 20) < 1e-9, 'gesamt +20 % (60 Kauf − 40 Verkauf von 100)');
+});
+
+check('G: Delta ohne kleinere Daten — Schluss am Hoch = Kauf, am Tief = Verkauf, Mitte = 0', () => {
+  for (const [c, want] of [[110, 100], [100, -100], [105, 0]]) {
+    const s = []; put(s, { t: 1, h: 110, l: 100, c, v: 10 }, [], true);
+    assert.ok(Math.abs(profile(s, 0, 5, 10, 30).dSumPct - want) < 1e-9, 'Schluss ' + c);
+  }
+});
+
+check('H: Spiegelbild — gespiegelte Kerzen ergeben genau das negative Delta', () => {
+  const a = [], b = [];
+  let seed = 3; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let t = 0; t < 200; t++) {
+    const o = 100 + r() * 5, c = 100 + r() * 5, h = Math.max(o, c) + r(), l = Math.min(o, c) - r(), v = 1 + r() * 9;
+    put(a, { t, h, l, v }, [{ h, l, v, o, c }], true);
+    put(b, { t, h: 200 - l, l: 200 - h, v }, [{ h: 200 - l, l: 200 - h, v, o: 200 - o, c: 200 - c }], true);
+  }
+  const pa = profile(a, 0, 999, 60, 30), pb = profile(b, 0, 999, 60, 30);
+  assert.ok(Math.abs(pa.dSumPct + pb.dSumPct) < 1e-9);
 });
 
 if (process.argv[1] && process.argv[1].endsWith('test_vr.mjs')) {
