@@ -1511,7 +1511,7 @@ vrRange = input.string("Automatisch", "Zeitraum", options = ["Automatisch", "Heu
 vrRows = input.int(160, "Auflösung (Zeilen)", minval = 60, maxval = 240, group = grpVR)
 vrPrec = input.bool(true, "Genauer: 1-Min-Kerzen verwenden", group = grpVR, tooltip = "Bis zum 1H-Chart 1-Min-Kerzen, 4H → 5 Min, Tag → 1 Std. Wo TradingView für ältere Kerzen keine kleineren Daten liefert, wird die Chart-Kerze verwendet.")
 vrW    = input.int(40, "Breite Profil (Kerzen)", minval = 10, maxval = 150, group = grpVR)
-vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grpVR, tooltip = "Platz für die Beschriftungen der Level.")
+vrOff  = input.int(60, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grpVR, tooltip = "Platz für die Beschriftungen der Level.")
 vrCol  = input.color(color.new(#9E9E9E, 72), "Farbe Profil", group = grpVR, tooltip = "Füllung. Die Kontur wird automatisch etwas kräftiger gezeichnet.")
 vrVA   = input.bool(true, "Value Area (70 %) etwas heller", group = grpVR)
 vrZon  = input.bool(true, "Zonen beschriften: POC, VAH, VAL, HVN, LVN", group = grpVR, tooltip = "HVN = Hochvolumen-Knoten (Kurs bremst und reagiert dort), LVN = Niedrigvolumen-Knoten (Kurs läuft schnell durch, guter Platz für den Stop dahinter). Liegen zwei Zonen fast auf demselben Preis, werden die Namen zusammengefasst (z. B. VAL + HVN).")
