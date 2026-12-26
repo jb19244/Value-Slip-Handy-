@@ -3,7 +3,7 @@
 //            4) Trend-Tabelle über mehrere Zeiteinheiten  5) Trendkerzen zählen (Zahl unter der Kerze)
 // 6) Marktstruktur: Bos, MSs, LiQ, Idm, FvG und Einstieg mit Stop- und Ziel-Box (Regeln wie der Scanner)
 //@version=6
-indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Levels", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500, max_bars_back = 600)
+indicator("TC Levels: Equal Highs/Lows · Opens · Sessions · Trend", "TC Levels", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500, max_polylines_count = 20, max_bars_back = 600)
 
 // =====================================================================
 // 0 · DARSTELLUNG
@@ -736,7 +736,7 @@ lqN  = input.int(3, "Je Seite die nächsten …", minval = 1, maxval = 8, group 
 lqCU = input.color(color.new(#FFA726, 0), "Farben: BSL (oben) / SSL (unten)", inline = "lq", group = grpQ)
 lqCD = input.color(color.new(#29B6F6, 0), "", inline = "lq", group = grpQ)
 hmOn   = input.bool(true, "Heatmap: wo Liquidität liegt", group = grpQ, tooltip = "Farbbänder hinter dem Kurs. Je heißer (blau → gelb → rot), desto mehr nicht geholte Stops liegen auf diesem Preis. Gewicht: Swing-Hoch/-Tief 1, Session-Hoch/-Tief 1,5, Vortag 2, Vorwoche 3, Vormonat 4. Liegen mehrere Level zusammen (z. B. Equal Highs), addiert sich das. Geholte Level fallen weg.")
-hmRows = input.int(100, "Heatmap: Auflösung (Zeilen)", minval = 20, maxval = 160, group = grpQ)
+hmRows = input.int(140, "Heatmap: Auflösung (Zeilen)", minval = 40, maxval = 200, group = grpQ)
 hmSpan = input.float(2.0, "Heatmap: Bereich über und unter dem Kurs (× Tages-ATR)", minval = 0.5, maxval = 6.0, step = 0.5, group = grpQ)
 hmLook = input.int(150, "Heatmap: Breite nach links (Kerzen)", minval = 20, maxval = 490, group = grpQ)
 hmMinS = input.int(15, "Heatmap: schwache Stellen ausblenden unter (% der stärksten)", minval = 0, maxval = 60, group = grpQ, tooltip = "Hält den Chart ruhig: Nur Bereiche mit nennenswerter Liquidität werden eingefärbt.")
@@ -914,11 +914,11 @@ if barstate.islast
                     if hmQ > hmLo and hmQ < hmHi
                         int   hmB = math.min(hmRows - 1, math.floor((hmQ - hmLo) / hmH))
                         float hmV = hmG.get(k)
-                        hmW.set(hmB, hmW.get(hmB) + hmV)
-                        if hmB > 0
-                            hmW.set(hmB - 1, hmW.get(hmB - 1) + hmV * 0.25)
-                        if hmB < hmRows - 1
-                            hmW.set(hmB + 1, hmW.get(hmB + 1) + hmV * 0.25)
+                        // weich verlaufen lassen (Glocke über ±4 Zeilen) statt harter Blöcke
+                        for hmO = -4 to 4
+                            int hmK = hmB + hmO
+                            if hmK >= 0 and hmK < hmRows
+                                hmW.set(hmK, hmW.get(hmK) + hmV * math.exp(-0.5 * math.pow(hmO / 1.6, 2)))
             float hmMax = hmW.max()
             if hmMax > 0
                 color hmCLo  = color.new(#3D5AFE, 92)
@@ -1494,11 +1494,11 @@ if barstate.islast
 grpVR  = "13 · Volumenprofil rechts (fester Zeitraum)"
 vrOn   = input.bool(true, "Volumenprofil rechts anzeigen", group = grpVR, tooltip = "Graues Profil am rechten Rand über einen festen Zeitraum. Breit = viel gehandelt, schmal = wenig. Es bewegt sich nicht beim Scrollen; es erweitert sich nur mit jeder neuen Kerze.")
 vrRange = input.string("Letzte 5 Handelstage", "Zeitraum", options = ["Heute", "Vortag + heute", "Letzte 5 Handelstage", "Diese Woche", "Dieser Monat"], group = grpVR, tooltip = "Letzte 5 Handelstage ist der beste Allround-Wert für 5 bis 15 Min: zeigt die Zonen, an denen der Markt diese Woche gearbeitet hat. Auf 1H/4H eher Dieser Monat.")
-vrRows = input.int(140, "Auflösung (Zeilen)", minval = 40, maxval = 220, group = grpVR)
+vrRows = input.int(160, "Auflösung (Zeilen)", minval = 60, maxval = 240, group = grpVR)
 vrPrec = input.bool(true, "Genauer: 1-Min-Kerzen verwenden", group = grpVR, tooltip = "Bis zum 1H-Chart 1-Min-Kerzen, 4H → 5 Min, Tag → 1 Std. Wo TradingView für ältere Kerzen keine kleineren Daten liefert, wird die Chart-Kerze verwendet.")
-vrW    = input.int(35, "Breite Profil (Kerzen)", minval = 10, maxval = 150, group = grpVR)
+vrW    = input.int(40, "Breite Profil (Kerzen)", minval = 10, maxval = 150, group = grpVR)
 vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grpVR, tooltip = "Platz für die Beschriftungen der Level.")
-vrCol  = input.color(color.new(#9E9E9E, 60), "Farbe Profil", group = grpVR)
+vrCol  = input.color(color.new(#9E9E9E, 72), "Farbe Profil", group = grpVR, tooltip = "Füllung. Die Kontur wird automatisch etwas kräftiger gezeichnet.")
 vrVA   = input.bool(true, "Value Area (70 %) etwas heller", group = grpVR)
 vrZon  = input.bool(true, "Zonen beschriften: POC, VAH, VAL, HVN, LVN", group = grpVR, tooltip = "HVN = Hochvolumen-Knoten (Kurs bremst und reagiert dort), LVN = Niedrigvolumen-Knoten (Kurs läuft schnell durch, guter Platz für den Stop dahinter). Liegen zwei Zonen fast auf demselben Preis, werden die Namen zusammengefasst (z. B. VAL + HVN).")
 vrZN   = input.int(3, "Je Art höchstens … HVN / LVN", minval = 1, maxval = 6, group = grpVR)
@@ -1506,9 +1506,9 @@ vrDOn  = input.bool(true, "Delta je Preis hinter dem Profil", group = grpVR, too
 vrCls  = input.string("Fein (anteilig)", "Delta-Methode", options = ["Fein (anteilig)", "Einfach (Kerzenfarbe)"], group = grpVR, tooltip = "Fein: Jede 1-Min-Kerze wird nach der Stärke ihrer Bewegung anteilig auf Kauf und Verkauf verteilt (Bulk Volume Classification). Näher am echten Footprint.\nEinfach: steigende Kerze = 100 % Kauf, fallende = 100 % Verkauf.")
 vrDTab = input.bool(true, "Tabelle: Delta der laufenden Session und Absorption", group = grpVR, tooltip = "Delta seit Beginn der laufenden Session (Asia, London oder New York), fester Startpunkt. Absorption: Der Kurs liegt unter dem Session-Start, aber Käufer dominieren (▲) oder umgekehrt (▼).")
 vrDAbs = input.int(10, "Tabelle: Absorption ab Delta (%)", minval = 3, maxval = 50, group = grpVR)
-vrDW   = input.int(15, "Delta: Breite (Kerzen)", minval = 5, maxval = 60, group = grpVR)
-vrDCU  = input.color(color.new(#26A69A, 25), "Delta: Farben Kauf / Verkauf", inline = "vrd", group = grpVR)
-vrDCD  = input.color(color.new(#EF5350, 25), "", inline = "vrd", group = grpVR)
+vrDW   = input.int(16, "Delta: Breite (Kerzen)", minval = 5, maxval = 60, group = grpVR)
+vrDCU  = input.color(color.new(#26A69A, 45), "Delta: Farben Kauf / Verkauf", inline = "vrd", group = grpVR)
+vrDCD  = input.color(color.new(#EF5350, 45), "", inline = "vrd", group = grpVR)
 
 int    vrTfS = timeframe.in_seconds()
 string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 3600 ? "1" : vrTfS <= 14400 ? "5" : vrTfS <= 86400 ? "60" : "240"
@@ -1597,6 +1597,59 @@ if timeframe.isintraday
         vrSsO := open
         vrSsN := "Asia"
 
+// Glätten mit Glockenkurve (Gauß), damit das Profil als ruhige Kurve statt Treppe erscheint
+vrSmooth(array<float> a, float sg) =>
+    int sn = a.size()
+    int rd = math.max(1, math.ceil(sg * 3))
+    array<float> kw = array.new<float>()
+    for o = -rd to rd
+        kw.push(math.exp(-0.5 * math.pow(o / sg, 2)))
+    array<float> so = array.new<float>(sn, 0.0)
+    for j = 0 to sn - 1
+        float sa = 0.0
+        float sw = 0.0
+        for o = -rd to rd
+            int ix = j + o
+            if ix >= 0 and ix < sn
+                sa += a.get(ix) * kw.get(o + rd)
+                sw += kw.get(o + rd)
+        so.set(j, sw > 0 ? sa / sw : 0.0)
+    so
+
+// Kontur als glatte Linie: Punkte genau dort, wo die Kurve eine ganze Kerzenbreite kreuzt.
+// So entstehen saubere Schrägen statt Stufen (Kerzen-Positionen sind ganzzahlig).
+vrCurve(array<chart.point> P, array<float> w, float lo, float st, int a, int b, int x0, int dir) =>
+    P.push(chart.point.from_index(x0 + dir * math.round(w.get(a)), lo + (a + 0.5) * st))
+    if b > a
+        for j = a to b - 1
+            float wa = w.get(j)
+            float wb = w.get(j + 1)
+            float y1 = lo + (j + 0.5) * st
+            if wb > wa
+                int u0 = math.floor(wa) + 1
+                int u1 = math.floor(wb)
+                if u1 >= u0
+                    for k = u0 to u1
+                        P.push(chart.point.from_index(x0 + dir * k, y1 + (k - wa) / (wb - wa) * st))
+            else if wb < wa
+                int d0 = math.ceil(wa) - 1
+                int d1 = math.ceil(wb)
+                if d0 >= d1
+                    for k = d0 to d1
+                        P.push(chart.point.from_index(x0 + dir * k, y1 + (wa - k) / (wa - wb) * st))
+    P.push(chart.point.from_index(x0 + dir * math.round(w.get(b)), lo + (b + 0.5) * st))
+    0
+
+// Geschlossene Fläche von der Grundlinie x0 aus (Zeilen a..b)
+vrArea(array<float> w, float lo, float st, int a, int b, int x0, int dir, color fc) =>
+    array<chart.point> P = array.new<chart.point>()
+    P.push(chart.point.from_index(x0, lo + a * st))
+    P.push(chart.point.from_index(x0 + dir * math.round(w.get(a)), lo + a * st))
+    vrCurve(P, w, lo, st, a, b, x0, dir)
+    P.push(chart.point.from_index(x0 + dir * math.round(w.get(b)), lo + (b + 1) * st))
+    P.push(chart.point.from_index(x0, lo + (b + 1) * st))
+    polyline.new(P, false, true, xloc.bar_index, color(na), fc)
+
 // Zone beschriften: feine Linie über das Profil und Name mit Preis rechts neben dem Delta
 vrMark(array<line> Ls, array<label> Lb, array<float> Pp, int xL, int xR, int xT, float p, string nm, color c, float tol) =>
     int hit = -1
@@ -1612,17 +1665,20 @@ vrMark(array<line> Ls, array<label> Lb, array<float> Pp, int xL, int xR, int xT,
         lb0.set_text((sp > 0 ? str.substring(t0, 0, sp) : t0) + " + " + nm + (sp > 0 ? str.substring(t0, sp) : ""))
     else
         Pp.push(p)
-        Ls.push(line.new(xL, p, xR, p, xloc = xloc.bar_index, color = color.new(c, 35), width = 1, style = nm == "POC" ? line.style_solid : line.style_dotted))
+        Ls.push(line.new(xL, p, xR, p, xloc = xloc.bar_index, color = color.new(c, nm == "POC" ? 20 : 55), width = 1, style = nm == "POC" ? line.style_solid : line.style_dotted))
         Lb.push(label.new(xT, p, nm + "  " + str.tostring(p, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = c, size = size.small))
     0
 
 var array<box>   vrBx = array.new<box>()
+var array<polyline> vrPl = array.new<polyline>()
 var array<line>  vrZl = array.new<line>()
 var array<label> vrZb = array.new<label>()
 var label vrDl = na
 if barstate.islast
     while vrBx.size() > 0
         vrBx.pop().delete()
+    while vrPl.size() > 0
+        vrPl.pop().delete()
     while vrZl.size() > 0
         vrZl.pop().delete()
     while vrZb.size() > 0
@@ -1695,24 +1751,33 @@ if barstate.islast
                         vrDn -= 1
                         vrAcc += vd
                 int vrXR = bar_index + vrOff + vrW
-                // Profil
+                // Profil als glatte Fläche mit Kontur (Value Area heller hinterlegt)
+                array<float> vrSm = vrSmooth(vrVol, 1.3)
+                float vrSmx = vrSm.max()
+                array<float> vrWd = array.new<float>(vrRows, 0.0)
                 for j = 0 to vrRows - 1
-                    float vj = vrVol.get(j)
-                    if vj > 0
-                        int   ln = math.max(1, math.round(vj / vrMax * vrW))
-                        bool  inVA = vrVA and j >= vrDn and j <= vrUp
-                        color cj = inVA ? color.new(vrCol, math.max(0, color.t(vrCol) - 18)) : vrCol
-                        vrBx.push(box.new(vrXR - ln, vrLo + (j + 1) * vrSt, vrXR, vrLo + j * vrSt, xloc = xloc.bar_index, border_color = color(na), bgcolor = cj))
-                // Delta
+                    vrWd.set(j, vrSmx > 0 ? vrSm.get(j) / vrSmx * vrW : 0.0)
+                vrPl.push(vrArea(vrWd, vrLo, vrSt, 0, vrRows - 1, vrXR, -1, vrCol))
+                if vrVA and vrUp > vrDn
+                    vrPl.push(vrArea(vrWd, vrLo, vrSt, vrDn, vrUp, vrXR, -1, color.new(vrCol, math.min(100, color.t(vrCol) + 12))))
+                array<chart.point> vrOl = array.new<chart.point>()
+                vrCurve(vrOl, vrWd, vrLo, vrSt, 0, vrRows - 1, vrXR, -1)
+                vrPl.push(polyline.new(vrOl, false, false, xloc.bar_index, color.new(vrCol, math.max(0, color.t(vrCol) - 40)), color(na), line.style_solid, 1))
+                // Delta als ruhige Kurve: grün nach rechts = Käufer, rot = Verkäufer
                 int vrXT = vrXR + 3
                 if vrDOn
-                    float vrDMax = math.max(math.abs(vrDel.max()), math.abs(vrDel.min()))
+                    array<float> vrDs = vrSmooth(vrDel, 2.2)
+                    float vrDMax = math.max(math.abs(vrDs.max()), math.abs(vrDs.min()))
                     if vrDMax > 0
+                        array<float> vrWp = array.new<float>(vrRows, 0.0)
+                        array<float> vrWn = array.new<float>(vrRows, 0.0)
                         for j = 0 to vrRows - 1
-                            float dj = vrDel.get(j)
-                            int   dl = math.round(math.abs(dj) / vrDMax * vrDW)
-                            if dl >= 1
-                                vrBx.push(box.new(vrXR + 2, vrLo + (j + 1) * vrSt, vrXR + 2 + dl, vrLo + j * vrSt, xloc = xloc.bar_index, border_color = color(na), bgcolor = dj > 0 ? vrDCU : vrDCD))
+                            float dj = vrDs.get(j) / vrDMax * vrDW
+                            vrWp.set(j, math.max(dj, 0.0))
+                            vrWn.set(j, math.max(-dj, 0.0))
+                        vrPl.push(vrArea(vrWp, vrLo, vrSt, 0, vrRows - 1, vrXR + 2, 1, vrDCU))
+                        vrPl.push(vrArea(vrWn, vrLo, vrSt, 0, vrRows - 1, vrXR + 2, 1, vrDCD))
+                        vrZl.push(line.new(vrXR + 2, vrLo, vrXR + 2, vrHi, xloc = xloc.bar_index, color = color.new(#787B86, 70), width = 1))
                     vrXT := vrXR + vrDW + 4
                     float vrDSum = vrDel.sum()
                     vrDl := label.new(vrXR + 2, vrLo, "Δ " + (vrDSum >= 0 ? "+" : "") + str.tostring(vrTot > 0 ? vrDSum / vrTot * 100 : 0, "0") + " %  (" + vrRange + ")", xloc = xloc.bar_index, style = label.style_label_upper_left, color = color(na), textcolor = vrDSum >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), size = size.small, tooltip = "Kaufvolumen minus Verkaufsvolumen im Zeitraum des Profils, in Prozent des Gesamtvolumens (geschätzt).")
