@@ -153,7 +153,7 @@ check('L: Absorption — Kurs fällt, Käufer dominieren -> ▲; Kurs steigt, Ve
   assert.equal(windowDelta(s, 5, 99, 100, 10), null, 'nichts im Fenster');
 });
 
-// Zonen wie im Pine-Code: POC, VA 70 %, HVN (lokale Spitzen >= 55 %), LVN (Täler <= 35 % zwischen den Spitzen)
+// Zonen wie im Pine-Code: POC, VA 70 %, HVN (lokale Spitzen >= 55 %), LVN (Täler <= 50 % zwischen den Spitzen)
 export function zones(vol, Z = 3) {
   const R = vol.length, mx = Math.max(...vol), pb = vol.indexOf(mx), tot = vol.reduce((a, x) => a + x, 0);
   let acc = mx, up = pb, dn = pb;
@@ -168,7 +168,7 @@ export function zones(vol, Z = 3) {
   const hLo = Math.min(...hv), hHi = Math.max(...hv);
   if (hHi - hLo >= 3) for (let r = 0; r < Z; r++) {
     let best = -1, lvv = smMax;
-    for (let j = Math.max(1, hLo + 1); j <= Math.min(R - 2, hHi - 1); j++) { const v = sm[j]; if (v <= sm[j - 1] && v < sm[j + 1] && v <= 0.35 * smMax && v < lvv && lv.every((l) => Math.abs(l - j) >= gap)) { best = j; lvv = v; } }
+    for (let j = Math.max(1, hLo + 1); j <= Math.min(R - 2, hHi - 1); j++) { const v = sm[j]; if (v <= sm[j - 1] && v < sm[j + 1] && v <= 0.5 * smMax && v < lvv && lv.every((l) => Math.abs(l - j) >= gap)) { best = j; lvv = v; } }
     if (best >= 0) lv.push(best);
   }
   return { poc: pb, vah: up, val: dn, hvn: hv.slice(1), lvn: lv };

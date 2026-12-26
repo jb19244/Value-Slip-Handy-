@@ -1500,7 +1500,7 @@ vrW    = input.int(35, "Breite Profil (Kerzen)", minval = 10, maxval = 150, grou
 vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grpVR, tooltip = "Platz für die Beschriftungen der Level.")
 vrCol  = input.color(color.new(#9E9E9E, 60), "Farbe Profil", group = grpVR)
 vrVA   = input.bool(true, "Value Area (70 %) etwas heller", group = grpVR)
-vrZon  = input.bool(true, "Zonen beschriften: POC, VAH, VAL, HVN, LVN", group = grpVR, tooltip = "HVN = Hochvolumen-Knoten (Kurs bremst und reagiert dort), LVN = Niedrigvolumen-Knoten (Kurs läuft schnell durch, guter Platz für den Stop dahinter). Beschriftung rechts neben dem Delta.")
+vrZon  = input.bool(true, "Zonen beschriften: POC, VAH, VAL, HVN, LVN", group = grpVR, tooltip = "HVN = Hochvolumen-Knoten (Kurs bremst und reagiert dort), LVN = Niedrigvolumen-Knoten (Kurs läuft schnell durch, guter Platz für den Stop dahinter). Liegen zwei Zonen fast auf demselben Preis, werden die Namen zusammengefasst (z. B. VAL + HVN).")
 vrZN   = input.int(3, "Je Art höchstens … HVN / LVN", minval = 1, maxval = 6, group = grpVR)
 vrDOn  = input.bool(true, "Delta je Preis hinter dem Profil", group = grpVR, tooltip = "Grün = an diesem Preis mehr Kaufvolumen, rot = mehr Verkaufsvolumen, im selben festen Zeitraum wie das Profil. Geschätzt aus 1-Min-Kerzen (echte Orderbuchdaten gibt es für CFDs nicht).")
 vrCls  = input.string("Fein (anteilig)", "Delta-Methode", options = ["Fein (anteilig)", "Einfach (Kerzenfarbe)"], group = grpVR, tooltip = "Fein: Jede 1-Min-Kerze wird nach der Stärke ihrer Bewegung anteilig auf Kauf und Verkauf verteilt (Bulk Volume Classification). Näher am echten Footprint.\nEinfach: steigende Kerze = 100 % Kauf, fallende = 100 % Verkauf.")
@@ -1599,12 +1599,18 @@ if timeframe.isintraday
 
 // Zone beschriften: feine Linie über das Profil und Name mit Preis rechts neben dem Delta
 vrMark(array<line> Ls, array<label> Lb, array<float> Pp, int xL, int xR, int xT, float p, string nm, color c, float tol) =>
-    bool dup = false
+    int hit = -1
     if Pp.size() > 0
         for k = 0 to Pp.size() - 1
-            if math.abs(Pp.get(k) - p) <= tol
-                dup := true
-    if not dup
+            if hit < 0 and math.abs(Pp.get(k) - p) <= tol
+                hit := k
+    if hit >= 0
+        // gleiche Stelle: Namen zusammenführen statt überlagern
+        label lb0 = Lb.get(hit)
+        string t0 = lb0.get_text()
+        int sp = str.pos(t0, "  ")
+        lb0.set_text((sp > 0 ? str.substring(t0, 0, sp) : t0) + " + " + nm + (sp > 0 ? str.substring(t0, sp) : ""))
+    else
         Pp.push(p)
         Ls.push(line.new(xL, p, xR, p, xloc = xloc.bar_index, color = color.new(c, 35), width = 1, style = nm == "POC" ? line.style_solid : line.style_dotted))
         Lb.push(label.new(xT, p, nm + "  " + str.tostring(p, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = c, size = size.small))
@@ -1759,7 +1765,7 @@ if barstate.islast
                             float lvv = smMax
                             for j = math.max(1, hLo + 1) to math.min(vrRows - 2, hHi - 1)
                                 float sj2 = sm.get(j)
-                                if sj2 <= sm.get(j - 1) and sj2 < sm.get(j + 1) and sj2 <= 0.35 * smMax and sj2 < lvv
+                                if sj2 <= sm.get(j - 1) and sj2 < sm.get(j + 1) and sj2 <= 0.5 * smMax and sj2 < lvv
                                     bool far2 = true
                                     if lv.size() > 0
                                         for q = 0 to lv.size() - 1
