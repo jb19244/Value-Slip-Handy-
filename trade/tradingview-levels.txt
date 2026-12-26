@@ -1500,13 +1500,17 @@ vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 
 vrCol  = input.color(color.new(#9E9E9E, 55), "Farbe Profil", group = grpVR)
 vrVA   = input.bool(false, "Value Area etwas heller hervorheben", group = grpVR)
 vrPoc  = input.bool(true, "POC des sichtbaren Bereichs als feine Linie", group = grpVR)
-vrDOn  = input.bool(true, "Delta je Preis (Käufer gegen Verkäufer) hinter dem Profil", group = grpVR, tooltip = "Grün = an diesem Preis mehr Kaufvolumen, rot = mehr Verkaufsvolumen. Geschätzt aus den kleineren Kerzen: Volumen einer steigenden Kerze zählt als Kauf, einer fallenden als Verkauf. Echte Orderbuchdaten (Bid/Ask) gibt es für CFDs nicht.")
+vrDOn  = input.bool(true, "Delta je Preis (Käufer gegen Verkäufer) hinter dem Profil", group = grpVR, tooltip = "Grün = an diesem Preis mehr Kaufvolumen, rot = mehr Verkaufsvolumen. Geschätzt aus den 1-Min-Kerzen (echte Orderbuchdaten gibt es für CFDs nicht).")
+vrCls  = input.string("Fein (anteilig)", "Delta-Methode", options = ["Fein (anteilig)", "Einfach (Kerzenfarbe)"], group = grpVR, tooltip = "Fein: Jede 1-Min-Kerze wird nach der Stärke ihrer Bewegung anteilig auf Kauf und Verkauf verteilt (Bulk Volume Classification). Eine kleine grüne Kerze zählt z. B. nur 55–60 % Kauf, eine starke fast 100 %. Näher am echten Footprint und weniger sprunghaft.\nEinfach: steigende Kerze = 100 % Kauf, fallende = 100 % Verkauf (wie das eingebaute Volume Delta).")
+vrDTab = input.bool(true, "Tabelle: Delta der letzten Minuten und Absorption", group = grpVR, tooltip = "Zeigt, ob in den letzten Minuten Käufer oder Verkäufer dominieren. Absorption: Der Kurs fällt, aber Käufer dominieren (▲, Unterstützung hält eher), oder der Kurs steigt, aber Verkäufer dominieren (▼). Typisches Zeichen an einer Zone vor dem Dreh.")
+vrDMin = input.int(30, "Tabelle: Zeitfenster (Minuten)", minval = 5, maxval = 240, group = grpVR)
+vrDAbs = input.int(10, "Tabelle: Absorption ab Delta (%)", minval = 3, maxval = 50, group = grpVR)
 vrDW   = input.int(15, "Delta: Breite (Kerzen)", minval = 5, maxval = 60, group = grpVR)
 vrDCU  = input.color(color.new(#26A69A, 25), "Delta: Farben Kauf / Verkauf", inline = "vrd", group = grpVR)
 vrDCD  = input.color(color.new(#EF5350, 25), "", inline = "vrd", group = grpVR)
 
 int    vrTfS = timeframe.in_seconds()
-string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 900 ? "1" : vrTfS <= 3600 ? "5" : vrTfS <= 14400 ? "15" : vrTfS <= 86400 ? "60" : "240"
+string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 3600 ? "1" : vrTfS <= 14400 ? "5" : vrTfS <= 86400 ? "60" : "240"
 bool   vrUseL = vrOn and vrPrec and vrLtf != ""
 [vrAH, vrAL, vrAV, vrAO, vrAC] = request.security_lower_tf(syminfo.tickerid, vrUseL ? vrLtf : timeframe.period, [high, low, volume, open, close])
 
@@ -1518,14 +1522,34 @@ var array<int>   vrT = array.new<int>()
 var array<float> vrB = array.new<float>()   // Kaufanteil 0..1 je Teilstück
 // Kaufanteil: kleinere Kerze steigend = Kauf, fallend = Verkauf, gleich = halb/halb.
 // Ohne kleinere Daten: Lage des Schlusskurses in der Spanne der Chart-Kerze.
+// Normalverteilung (Abramowitz/Stegun), für die anteilige Aufteilung
+vrPhi(float z) =>
+    float x  = math.abs(z) / math.sqrt(2.0)
+    float t  = 1.0 / (1.0 + 0.3275911 * x)
+    float er = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * math.exp(-x * x)
+    z >= 0 ? 0.5 * (1.0 + er) : 0.5 * (1.0 - er)
+
 vrPut(array<float> H, array<float> L, array<float> V, array<int> T, array<float> Bf, array<float> aH, array<float> aL, array<float> aV, array<float> aO, array<float> aC, bool useL) =>
+    // Streuung der Bewegungen der kleinen Kerzen dieser Kerze (für die anteilige Aufteilung)
+    float sg = 0.0
+    if useL and aC.size() > 1
+        float m = 0.0
+        for k = 0 to aC.size() - 1
+            m += aC.get(k) - aO.get(k)
+        m := m / aC.size()
+        float q = 0.0
+        for k = 0 to aC.size() - 1
+            q += math.pow(aC.get(k) - aO.get(k) - m, 2)
+        sg := math.sqrt(q / (aC.size() - 1))
+    bool fine = vrCls == "Fein (anteilig)" and sg > 0
     if useL and aH.size() > 0
         for k = 0 to aH.size() - 1
             H.push(aH.get(k))
             L.push(aL.get(k))
             V.push(nz(aV.get(k)) > 0 ? aV.get(k) : 1.0)
             T.push(time)
-            Bf.push(aC.get(k) > aO.get(k) ? 1.0 : aC.get(k) < aO.get(k) ? 0.0 : 0.5)
+            float mv = aC.get(k) - aO.get(k)
+            Bf.push(fine ? vrPhi(mv / sg) : mv > 0 ? 1.0 : mv < 0 ? 0.0 : 0.5)
     else
         H.push(high)
         L.push(low)
@@ -1642,3 +1666,44 @@ if barstate.islast
                 if vrPoc
                     float vrPocP = vrLo + (vrPb + 0.5) * vrSt
                     vrPl := line.new(vrXR - vrW, vrPocP, vrXR, vrPocP, xloc = xloc.bar_index, color = color.new(#FFFFFF, 30), width = 1)
+
+// Tabelle: Delta der letzten Minuten und Absorption (Desk: Zeile 2, sonst Zeile 11)
+if barstate.islast and tOn and vrOn and vrDTab
+    int   dwT0 = time_close - math.max(vrDMin * 60000, timeframe.in_seconds() * 1000)
+    float dwV  = 0.0
+    float dwD  = 0.0
+    int   dwN  = vrH.size()
+    if dwN > 0
+        for k = dwN - 1 to 0
+            if vrT.get(k) < dwT0
+                break
+            dwV += vrV.get(k)
+            dwD += vrV.get(k) * (2 * vrB.get(k) - 1)
+    // laufende Kerze mit derselben Methode wie die gespeicherten
+    if not barstate.isconfirmed
+        array<float> dxH = array.new<float>()
+        array<float> dxL = array.new<float>()
+        array<float> dxV = array.new<float>()
+        array<int>   dxT = array.new<int>()
+        array<float> dxB = array.new<float>()
+        vrPut(dxH, dxL, dxV, dxT, dxB, vrAH, vrAL, vrAV, vrAO, vrAC, vrUseL)
+        if dxV.size() > 0
+            for k = 0 to dxV.size() - 1
+                dwV += dxV.get(k)
+                dwD += dxV.get(k) * (2 * dxB.get(k) - 1)
+    // Kursrichtung im Fenster: aktueller Kurs gegen den Kurs vor dem Fenster
+    float dwP0 = na
+    int   bk   = 0
+    while bk < 500 and bar_index - bk > 0 and time[bk] > dwT0
+        bk += 1
+    dwP0 := open[math.max(0, bk - 1)]
+    if dwV > 0
+        float dwPct = dwD / dwV * 100
+        bool  absUp = close < dwP0 and dwPct >= vrDAbs
+        bool  absDn = close > dwP0 and dwPct <= -vrDAbs
+        string dwTxt = "Delta " + str.tostring(vrDMin) + " Min: " + (dwPct >= 0 ? "+" : "") + str.tostring(dwPct, "0") + " % " + (dwPct >= 0 ? "Käufer" : "Verkäufer")
+        string abTxt = absUp ? "Absorption ▲ Käufer fangen auf" : absDn ? "Absorption ▼ Verkäufer fangen auf" : math.abs(dwPct) < vrDAbs ? "ausgeglichen" : dwPct > 0 ? "Käufer drücken" : "Verkäufer drücken"
+        color  abCol = absUp ? color.new(#00E676, 0) : absDn ? color.new(#FF5252, 0) : color.new(#B2B5BE, 0)
+        int dwRow = vDesk ? 2 : 11
+        tTab.cell(0, dwRow, dwTxt, text_color = dwPct >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), text_size = tSiz, text_halign = text.align_left)
+        tTab.cell(1, dwRow, abTxt, text_color = abCol, text_size = tSiz, text_halign = text.align_left)
