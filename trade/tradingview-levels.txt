@@ -1493,7 +1493,7 @@ if barstate.islast
 // =====================================================================
 grpVR  = "13 · Volumenprofil rechts (fester Zeitraum)"
 vrOn   = input.bool(true, "Volumenprofil rechts anzeigen", group = grpVR, tooltip = "Graues Profil am rechten Rand über einen festen Zeitraum. Breit = viel gehandelt, schmal = wenig. Es bewegt sich nicht beim Scrollen; es erweitert sich nur mit jeder neuen Kerze.")
-vrRange = input.string("Letzte 5 Handelstage", "Zeitraum", options = ["Heute", "Vortag + heute", "Letzte 5 Handelstage", "Diese Woche", "Dieser Monat"], group = grpVR, tooltip = "Letzte 5 Handelstage ist der beste Allround-Wert für 5 bis 15 Min: zeigt die Zonen, an denen der Markt diese Woche gearbeitet hat. Auf 1H/4H eher Dieser Monat.")
+vrRange = input.string("Automatisch", "Zeitraum", options = ["Automatisch", "Heute", "Vortag + heute", "Letzte 5 Handelstage", "Diese Woche", "Dieser Monat"], group = grpVR, tooltip = "Automatisch (empfohlen) passt den Zeitraum an die Zeiteinheit an:\nbis 15 Min → Vortag + heute (Daytrading: die Zonen, um die heute gekämpft wird)\n30 Min bis 1H → Letzte 5 Handelstage\nab 2H → Dieser Monat.\nHeute allein ist früh am Morgen zu dünn, weil Asia kaum Volumen hat.")
 vrRows = input.int(160, "Auflösung (Zeilen)", minval = 60, maxval = 240, group = grpVR)
 vrPrec = input.bool(true, "Genauer: 1-Min-Kerzen verwenden", group = grpVR, tooltip = "Bis zum 1H-Chart 1-Min-Kerzen, 4H → 5 Min, Tag → 1 Std. Wo TradingView für ältere Kerzen keine kleineren Daten liefert, wird die Chart-Kerze verwendet.")
 vrW    = input.int(40, "Breite Profil (Kerzen)", minval = 10, maxval = 150, group = grpVR)
@@ -1501,7 +1501,7 @@ vrOff  = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 
 vrCol  = input.color(color.new(#9E9E9E, 72), "Farbe Profil", group = grpVR, tooltip = "Füllung. Die Kontur wird automatisch etwas kräftiger gezeichnet.")
 vrVA   = input.bool(true, "Value Area (70 %) etwas heller", group = grpVR)
 vrZon  = input.bool(true, "Zonen beschriften: POC, VAH, VAL, HVN, LVN", group = grpVR, tooltip = "HVN = Hochvolumen-Knoten (Kurs bremst und reagiert dort), LVN = Niedrigvolumen-Knoten (Kurs läuft schnell durch, guter Platz für den Stop dahinter). Liegen zwei Zonen fast auf demselben Preis, werden die Namen zusammengefasst (z. B. VAL + HVN).")
-vrZN   = input.int(3, "Je Art höchstens … HVN / LVN", minval = 1, maxval = 6, group = grpVR)
+vrZN   = input.int(2, "Je Art höchstens … HVN / LVN", minval = 1, maxval = 6, group = grpVR)
 vrDOn  = input.bool(true, "Delta je Preis hinter dem Profil", group = grpVR, tooltip = "Grün = an diesem Preis mehr Kaufvolumen, rot = mehr Verkaufsvolumen, im selben festen Zeitraum wie das Profil. Geschätzt aus 1-Min-Kerzen (echte Orderbuchdaten gibt es für CFDs nicht).")
 vrCls  = input.string("Fein (anteilig)", "Delta-Methode", options = ["Fein (anteilig)", "Einfach (Kerzenfarbe)"], group = grpVR, tooltip = "Fein: Jede 1-Min-Kerze wird nach der Stärke ihrer Bewegung anteilig auf Kauf und Verkauf verteilt (Bulk Volume Classification). Näher am echten Footprint.\nEinfach: steigende Kerze = 100 % Kauf, fallende = 100 % Verkauf.")
 vrDTab = input.bool(true, "Tabelle: Delta der laufenden Session und Absorption", group = grpVR, tooltip = "Delta seit Beginn der laufenden Session (Asia, London oder New York), fester Startpunkt. Absorption: Der Kurs liegt unter dem Session-Start, aber Käufer dominieren (▲) oder umgekehrt (▼).")
@@ -1513,6 +1513,7 @@ vrDCD  = input.color(color.new(#EF5350, 45), "", inline = "vrd", group = grpVR)
 int    vrTfS = timeframe.in_seconds()
 string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 3600 ? "1" : vrTfS <= 14400 ? "5" : vrTfS <= 86400 ? "60" : "240"
 bool   vrUseL = vrOn and vrPrec and vrLtf != ""
+string vrRg = vrRange != "Automatisch" ? vrRange : vrTfS <= 900 ? "Vortag + heute" : vrTfS <= 3600 ? "Letzte 5 Handelstage" : "Dieser Monat"
 [vrAH, vrAL, vrAV, vrAO, vrAC] = request.security_lower_tf(syminfo.tickerid, vrUseL ? vrLtf : timeframe.period, [high, low, volume, open, close])
 
 // gespeicherte Teilstücke (je Kerze die 1-Min-Kerzen oder die Kerze selbst)
@@ -1686,8 +1687,8 @@ if barstate.islast
     if not na(vrDl)
         vrDl.delete()
     if vrOn and vrDay.size() > 0
-        int nD = vrRange == "Heute" ? 1 : vrRange == "Vortag + heute" ? 2 : 5
-        int vrStart = vrRange == "Diese Woche" ? vrWk : vrRange == "Dieser Monat" ? vrMo : vrDay.get(math.max(0, vrDay.size() - nD))
+        int nD = vrRg == "Heute" ? 1 : vrRg == "Vortag + heute" ? 2 : 5
+        int vrStart = vrRg == "Diese Woche" ? vrWk : vrRg == "Dieser Monat" ? vrMo : vrDay.get(math.max(0, vrDay.size() - nD))
         // laufende Kerze vorübergehend dazunehmen
         array<float> cH = array.new<float>()
         array<float> cL = array.new<float>()
@@ -1780,7 +1781,7 @@ if barstate.islast
                         vrZl.push(line.new(vrXR + 2, vrLo, vrXR + 2, vrHi, xloc = xloc.bar_index, color = color.new(#787B86, 70), width = 1))
                     vrXT := vrXR + vrDW + 4
                     float vrDSum = vrDel.sum()
-                    vrDl := label.new(vrXR + 2, vrLo, "Δ " + (vrDSum >= 0 ? "+" : "") + str.tostring(vrTot > 0 ? vrDSum / vrTot * 100 : 0, "0") + " %  (" + vrRange + ")", xloc = xloc.bar_index, style = label.style_label_upper_left, color = color(na), textcolor = vrDSum >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), size = size.small, tooltip = "Kaufvolumen minus Verkaufsvolumen im Zeitraum des Profils, in Prozent des Gesamtvolumens (geschätzt).")
+                    vrDl := label.new(vrXR + 2, vrLo, "Δ " + (vrDSum >= 0 ? "+" : "") + str.tostring(vrTot > 0 ? vrDSum / vrTot * 100 : 0, "0") + " %  (" + vrRg + ")", xloc = xloc.bar_index, style = label.style_label_upper_left, color = color(na), textcolor = vrDSum >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), size = size.small, tooltip = "Kaufvolumen minus Verkaufsvolumen im Zeitraum des Profils, in Prozent des Gesamtvolumens (geschätzt).")
                 // Zonen: POC, VAH, VAL, HVN, LVN
                 if vrZon
                     array<float> zP = array.new<float>()
