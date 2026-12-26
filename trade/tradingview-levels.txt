@@ -786,7 +786,7 @@ lqAdd(array<float> P, array<int> X, array<string> T, float p, int x, string t, f
                 hit := k
                 break
     if hit >= 0
-        T.set(hit, T.get(hit) + " + " + t)
+        T.set(hit, T.get(hit) + "/" + t)
         X.set(hit, math.min(X.get(hit), x))
     else
         P.push(p)
@@ -796,7 +796,14 @@ lqAdd(array<float> P, array<int> X, array<string> T, float p, int x, string t, f
 
 var array<line>  lqLn = array.new<line>()
 var array<label> lqLb = array.new<label>()
+// offene Liquidität für die gemeinsame Beschriftungsspalte (Abschnitt 10)
+var array<float>  lqSP = array.new<float>()
+var array<string> lqST = array.new<string>()
+var array<color>  lqSC = array.new<color>()
 if barstate.islast
+    lqSP.clear()
+    lqST.clear()
+    lqSC.clear()
     while lqLn.size() > 0
         lqLn.pop().delete()
     while lqLb.size() > 0
@@ -843,8 +850,10 @@ if barstate.islast
                         lqU.set(best, true)
                         color lc = above ? lqCU : lqCD
                         float lp = lqP.get(best)
-                        lqLn.push(line.new(vDesk ? math.max(lqX.get(best), bar_index - 30) : lqX.get(best), lp, bar_index + 26, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
-                        lqLb.push(label.new(bar_index + 26, lp, (above ? "BSL  " : "SSL  ") + lqT.get(best) + "  " + str.tostring(lp, format.mintick), xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = lc, size = size.small))
+                        lqLn.push(line.new(vDesk ? math.max(lqX.get(best), bar_index - 30) : lqX.get(best), lp, bar_index + 8, lp, xloc = xloc.bar_index, color = color.new(lc, 35), width = 1, style = line.style_dashed))
+                        lqSP.push(lp)
+                        lqST.push((above ? "BSL " : "SSL ") + lqT.get(best))
+                        lqSC.push(lc)
 
 // Heatmap: Gewichte der offenen Level je Preiszeile aufsummieren und als Farbbänder zeichnen
 var array<box> hmBx = array.new<box>()
@@ -922,11 +931,12 @@ if barstate.islast
             float hmMax = hmW.max()
             if hmMax > 0
                 color hmCLo  = color.new(#3D5AFE, 92)
-                color hmCMid = color.new(#FFC107, 100 - math.round(hmOp * 0.6))
-                color hmCHot = color.new(#FF3D00, 100 - hmOp)
+                int   hmOpE  = vDesk ? math.round(hmOp * 0.6) : hmOp
+                color hmCMid = color.new(#FFC107, 100 - math.round(hmOpE * 0.6))
+                color hmCHot = color.new(#FF3D00, 100 - hmOpE)
                 for hmJ = 0 to hmRows - 1
                     float hmS = hmW.get(hmJ)
-                    if hmS > 0 and hmS >= hmMax * hmMinS / 100
+                    if hmS > 0 and hmS >= hmMax * (vDesk ? math.max(hmMinS, 30) : hmMinS) / 100
                         float hmR = hmS / hmMax
                         color hmC = hmR < 0.5 ? color.from_gradient(hmR, 0.0, 0.5, hmCLo, hmCMid) : color.from_gradient(hmR, 0.5, 1.0, hmCMid, hmCHot)
                         hmBx.push(box.new(bar_index - hmLook, hmLo + (hmJ + 1) * hmH, bar_index + 6, hmLo + hmJ * hmH, xloc = xloc.bar_index, border_color = color(na), bgcolor = hmC))
@@ -1149,7 +1159,7 @@ lvAdd(array<float> P, array<string> T, array<color> C, float p, string t, color 
                 hit := k
                 break
     if hit >= 0
-        T.set(hit, T.get(hit) + " + " + t)
+        T.set(hit, T.get(hit) + " · " + t)
     else
         P.push(p)
         T.push(t)
@@ -1172,7 +1182,11 @@ if barstate.islast
     array<float>  lvP = array.new<float>()
     array<string> lvT = array.new<string>()
     array<color>  lvC = array.new<color>()
-    float lvTol = nz(msAtr, 0.0) * (vDesk ? 0.3 : 0.15)
+    float lvTol = nz(msAtr, 0.0) * (vDesk ? 0.35 : 0.2)
+    // eine gemeinsame Spalte für alle Level: Liquidität vorne, Preise mit Mindestabstand, nahe Level zusammengefasst
+    if lqSP.size() > 0
+        for k = 0 to lqSP.size() - 1
+            lvAdd(lvP, lvT, lvC, lqSP.get(k), lqST.get(k), lqSC.get(k), lvTol)
     int   pvTf  = timeframe.in_seconds()
     if vDesk and oD and pvTf < 86400 and not na(lvD.px)
         lvAdd(lvP, lvT, lvC, lvD.px, "D-Open", cD, lvTol)
@@ -1183,8 +1197,8 @@ if barstate.islast
     if pdcOn and not na(pdc) and pvTf < 86400
         lvAdd(lvP, lvT, lvC, pdc, "PDC", pdcC, lvTol)
     if e200On and not na(e200) and pvTf <= 86400
-        pvLn.push(line.new(bar_index - 30, e200, bar_index + 8, e200, xloc = xloc.bar_index, color = e200C, width = 2, style = line.style_dotted))
-        lvAdd(lvP, lvT, lvC, e200, "EMA 200 Tag", e200C, lvTol)
+        pvLn.push(line.new(bar_index - 30, e200, bar_index + 8, e200, xloc = xloc.bar_index, color = e200C, width = (vDesk ? 1 : 2), style = line.style_dotted))
+        lvAdd(lvP, lvT, lvC, e200, "EMA200 D", e200C, lvTol)
     if pvD and pvTf < 86400
         pvDraw(pvLn, lvP, lvT, lvC, pdh, dHi > pdh, dI0, pvDC, "PDH", lvTol)
         pvDraw(pvLn, lvP, lvT, lvC, pdl, dLo < pdl, dI0, pvDC, "PDL", lvTol)
@@ -1197,39 +1211,39 @@ if barstate.islast
     if vpOn
         int vpXs = bar_index - 30
         if vpD and pvTf < 86400 and not na(vpPD.poc)
-            pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.poc, bar_index + 8, vpPD.poc, xloc = xloc.bar_index, color = vpDC, width = 2))
-            lvAdd(lvP, lvT, lvC, vpPD.poc, "POC Tag", vpDC, lvTol)
+            pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.poc, bar_index + 8, vpPD.poc, xloc = xloc.bar_index, color = vpDC, width = (vDesk ? 1 : 2)))
+            lvAdd(lvP, lvT, lvC, vpPD.poc, "pdPOC", vpDC, lvTol)
             if vpVaS
                 pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.vah, bar_index + 8, vpPD.vah, xloc = xloc.bar_index, color = color.new(vpDC, 45), width = 1, style = line.style_dashed))
                 pvLn.push(line.new(vDesk ? vpXs : vpPD.x0, vpPD.val, bar_index + 8, vpPD.val, xloc = xloc.bar_index, color = color.new(vpDC, 45), width = 1, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpPD.vah, "VAH Tag", vpDC, lvTol)
-                lvAdd(lvP, lvT, lvC, vpPD.val, "VAL Tag", vpDC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPD.vah, "pdVAH", vpDC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPD.val, "pdVAL", vpDC, lvTol)
         if vpW and pvTf < 604800 and not na(vpPW.poc)
-            pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.poc, bar_index + 8, vpPW.poc, xloc = xloc.bar_index, color = vpWC, width = 2))
-            lvAdd(lvP, lvT, lvC, vpPW.poc, "POC Woche", vpWC, lvTol)
+            pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.poc, bar_index + 8, vpPW.poc, xloc = xloc.bar_index, color = vpWC, width = (vDesk ? 1 : 2)))
+            lvAdd(lvP, lvT, lvC, vpPW.poc, "pwPOC", vpWC, lvTol)
             if vpVaS and (not vDesk or pvTf >= 3600)
                 pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.vah, bar_index + 8, vpPW.vah, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
                 pvLn.push(line.new(vDesk ? vpXs : vpPW.x0, vpPW.val, bar_index + 8, vpPW.val, xloc = xloc.bar_index, color = color.new(vpWC, 45), width = 1, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpPW.vah, "VAH Woche", vpWC, lvTol)
-                lvAdd(lvP, lvT, lvC, vpPW.val, "VAL Woche", vpWC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPW.vah, "pwVAH", vpWC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPW.val, "pwVAL", vpWC, lvTol)
         if vpM and pvTf < 2419200 and not na(vpPM.poc)
-            pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.poc, bar_index + 8, vpPM.poc, xloc = xloc.bar_index, color = vpMC, width = 2))
-            lvAdd(lvP, lvT, lvC, vpPM.poc, "POC Monat", vpMC, lvTol)
+            pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.poc, bar_index + 8, vpPM.poc, xloc = xloc.bar_index, color = vpMC, width = (vDesk ? 1 : 2)))
+            lvAdd(lvP, lvT, lvC, vpPM.poc, "pmPOC", vpMC, lvTol)
             if vpVaS and (not vDesk or pvTf >= 14400)
                 pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.vah, bar_index + 8, vpPM.vah, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
                 pvLn.push(line.new(vDesk ? vpXs : vpPM.x0, vpPM.val, bar_index + 8, vpPM.val, xloc = xloc.bar_index, color = color.new(vpMC, 45), width = 1, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpPM.vah, "VAH Monat", vpMC, lvTol)
-                lvAdd(lvP, lvT, lvC, vpPM.val, "VAL Monat", vpMC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPM.vah, "pmVAH", vpMC, lvTol)
+                lvAdd(lvP, lvT, lvC, vpPM.val, "pmVAL", vpMC, lvTol)
         if vpSsOn
             if sA and not na(vpSA.poc)
-                pvLn.push(line.new(vDesk ? vpXs : vpSA.x0, vpSA.poc, bar_index + 8, vpSA.poc, xloc = xloc.bar_index, color = color.new(kA, 0), width = 2, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpSA.poc, "POC Asia", color.new(kA, 0), lvTol)
+                pvLn.push(line.new(vDesk ? vpXs : vpSA.x0, vpSA.poc, bar_index + 8, vpSA.poc, xloc = xloc.bar_index, color = color.new(kA, 0), width = (vDesk ? 1 : 2), style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSA.poc, "Asia POC", color.new(kA, 0), lvTol)
             if sL and not na(vpSL.poc)
-                pvLn.push(line.new(vDesk ? vpXs : vpSL.x0, vpSL.poc, bar_index + 8, vpSL.poc, xloc = xloc.bar_index, color = color.new(kL, 0), width = 2, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpSL.poc, "POC London", color.new(kL, 0), lvTol)
+                pvLn.push(line.new(vDesk ? vpXs : vpSL.x0, vpSL.poc, bar_index + 8, vpSL.poc, xloc = xloc.bar_index, color = color.new(kL, 0), width = (vDesk ? 1 : 2), style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSL.poc, "LDN POC", color.new(kL, 0), lvTol)
             if sN and not na(vpSN.poc)
-                pvLn.push(line.new(vDesk ? vpXs : vpSN.x0, vpSN.poc, bar_index + 8, vpSN.poc, xloc = xloc.bar_index, color = color.new(kN, 0), width = 2, style = line.style_dashed))
-                lvAdd(lvP, lvT, lvC, vpSN.poc, "POC NY", color.new(kN, 0), lvTol)
+                pvLn.push(line.new(vDesk ? vpXs : vpSN.x0, vpSN.poc, bar_index + 8, vpSN.poc, xloc = xloc.bar_index, color = color.new(kN, 0), width = (vDesk ? 1 : 2), style = line.style_dashed))
+                lvAdd(lvP, lvT, lvC, vpSN.poc, "NY POC", color.new(kN, 0), lvTol)
         // Naked POCs früherer Tage (der letzte ist der Vortages-POC und steht schon oben)
         if vpNk and pvTf < 86400 and nkP.size() > 1
             int nkUp = -1
@@ -1663,7 +1677,7 @@ vrMark(array<line> Ls, array<label> Lb, array<float> Pp, int xL, int xR, int xT,
         label lb0 = Lb.get(hit)
         string t0 = lb0.get_text()
         int sp = str.pos(t0, "  ")
-        lb0.set_text((sp > 0 ? str.substring(t0, 0, sp) : t0) + " + " + nm + (sp > 0 ? str.substring(t0, sp) : ""))
+        lb0.set_text((sp > 0 ? str.substring(t0, 0, sp) : t0) + " · " + nm + (sp > 0 ? str.substring(t0, sp) : ""))
     else
         Pp.push(p)
         Ls.push(line.new(xL, p, xR, p, xloc = xloc.bar_index, color = color.new(c, nm == "POC" ? 20 : 55), width = 1, style = nm == "POC" ? line.style_solid : line.style_dotted))
