@@ -1,0 +1,129 @@
+//@version=6
+// TC Delta Footprint: Volumenprofil und Delta je Preis über den sichtbaren Bereich,
+// aus den echten Footprint-Daten von TradingView (request.footprint, Aggressor je Preiszeile).
+// Benötigt einen TradingView-Tarif mit Footprint-Daten (Premium oder Ultimate).
+// Ergänzung zu TC Levels: dort unter "13 · Volumenprofil rechts" das Profil ausschalten, damit es nicht doppelt erscheint.
+indicator("TC Delta Footprint: Volumenprofil und Delta (sichtbarer Bereich)", "TC Delta FP", overlay = true, max_boxes_count = 500, max_lines_count = 50, max_labels_count = 50)
+
+grp   = "Footprint-Profil"
+fpTk  = input.int(10, "Ticks je Footprint-Zeile", minval = 1, maxval = 500, group = grp, tooltip = "Höhe einer Zeile in Ticks (kleinste Preisstufe des Symbols). Richtwerte: Nasdaq-CFD 10–20, Gold 10–20, EUR/USD 5–10. Kleiner = feiner, aber mehr Daten.")
+fpRows = input.int(150, "Auflösung des Profils (Zeilen)", minval = 30, maxval = 220, group = grp)
+fpW   = input.int(35, "Breite Profil (Kerzen)", minval = 10, maxval = 150, group = grp)
+fpDW  = input.int(15, "Breite Delta (Kerzen)", minval = 5, maxval = 60, group = grp)
+fpOff = input.int(45, "Abstand rechts vom Kurs (Kerzen)", minval = 0, maxval = 300, group = grp, tooltip = "Gleicher Wert wie in TC Levels, dann sitzt das Profil an derselben Stelle.")
+fpCol = input.color(color.new(#9E9E9E, 55), "Farbe Profil", group = grp)
+fpCU  = input.color(color.new(#26A69A, 25), "Delta: Farben Kauf / Verkauf", inline = "fd", group = grp)
+fpCD  = input.color(color.new(#EF5350, 25), "", inline = "fd", group = grp)
+fpPoc = input.bool(true, "POC des sichtbaren Bereichs als feine Linie", group = grp)
+
+footprint fp = request.footprint(fpTk, 70)
+
+// gespeicherte Footprint-Zeilen: Mitte, Volumen, Delta, Zeit der Kerze
+var array<float> sP = array.new<float>()
+var array<float> sV = array.new<float>()
+var array<float> sD = array.new<float>()
+var array<int>   sT = array.new<int>()
+var int fpMiss = 0
+var int fpHave = 0
+
+fpPut(array<float> P, array<float> Vv, array<float> Dd, array<int> T, footprint f) =>
+    int n = 0
+    if not na(f)
+        array<volume_row> rws = footprint.rows(f)
+        if rws.size() > 0
+            for r in rws
+                float bv = nz(volume_row.buy_volume(r))
+                float sv = nz(volume_row.sell_volume(r))
+                if bv + sv > 0
+                    P.push((volume_row.up_price(r) + volume_row.down_price(r)) / 2)
+                    Vv.push(bv + sv)
+                    Dd.push(bv - sv)
+                    T.push(time)
+                    n += 1
+    n
+
+if barstate.isconfirmed
+    int got = fpPut(sP, sV, sD, sT, fp)
+    if got > 0
+        fpHave += 1
+    else
+        fpMiss += 1
+    while sP.size() > 90000
+        sP.shift()
+        sV.shift()
+        sD.shift()
+        sT.shift()
+
+var array<box> bx = array.new<box>()
+var line  pl = na
+var label dl = na
+var label nl = na
+if barstate.islast
+    while bx.size() > 0
+        bx.pop().delete()
+    if not na(pl)
+        pl.delete()
+    if not na(dl)
+        dl.delete()
+    if not na(nl)
+        nl.delete()
+    int lft = chart.left_visible_bar_time
+    int rgt = chart.right_visible_bar_time
+    // laufende Kerze vorübergehend dazunehmen
+    array<float> cP = array.new<float>()
+    array<float> cV = array.new<float>()
+    array<float> cD = array.new<float>()
+    array<int>   cT = array.new<int>()
+    if not barstate.isconfirmed
+        fpPut(cP, cV, cD, cT, fp)
+    int n  = sP.size()
+    int i0 = n
+    for k = n - 1 to 0
+        if k < 0 or sT.get(k) < lft
+            break
+        i0 := k
+    float lo = na
+    float hi = na
+    for k = i0 to n - 1
+        if k >= 0 and k < n and sT.get(k) <= rgt
+            lo := na(lo) ? sP.get(k) : math.min(lo, sP.get(k))
+            hi := na(hi) ? sP.get(k) : math.max(hi, sP.get(k))
+    if cP.size() > 0 and time <= rgt
+        for k = 0 to cP.size() - 1
+            lo := na(lo) ? cP.get(k) : math.min(lo, cP.get(k))
+            hi := na(hi) ? cP.get(k) : math.max(hi, cP.get(k))
+    int xr = bar_index + fpOff + fpW
+    if na(lo) or not (hi > lo)
+        nl := label.new(xr, close, "Keine Footprint-Daten für diesen Bereich (Tarif oder Symbol?)", xloc = xloc.bar_index, style = label.style_label_left, color = color(na), textcolor = color.new(#B2B5BE, 0), size = size.small)
+    else
+        float st = (hi - lo) / fpRows
+        array<float> vol = array.new<float>(fpRows, 0.0)
+        array<float> del = array.new<float>(fpRows, 0.0)
+        for k = i0 to n - 1
+            if k >= 0 and k < n and sT.get(k) <= rgt
+                int j = math.min(fpRows - 1, math.floor((sP.get(k) - lo) / st))
+                vol.set(j, vol.get(j) + sV.get(k))
+                del.set(j, del.get(j) + sD.get(k))
+        if cP.size() > 0 and time <= rgt
+            for k = 0 to cP.size() - 1
+                int j2 = math.min(fpRows - 1, math.floor((cP.get(k) - lo) / st))
+                vol.set(j2, vol.get(j2) + cV.get(k))
+                del.set(j2, del.get(j2) + cD.get(k))
+        float vmax = vol.max()
+        float dmax = math.max(math.abs(del.max()), math.abs(del.min()))
+        if vmax > 0
+            for j = 0 to fpRows - 1
+                float vj = vol.get(j)
+                if vj > 0
+                    int ln = math.max(1, math.round(vj / vmax * fpW))
+                    bx.push(box.new(xr - ln, lo + (j + 1) * st, xr, lo + j * st, xloc = xloc.bar_index, border_color = color(na), bgcolor = fpCol))
+                float dj = del.get(j)
+                int dlen = dmax > 0 ? math.round(math.abs(dj) / dmax * fpDW) : 0
+                if dlen >= 1
+                    bx.push(box.new(xr + 2, lo + (j + 1) * st, xr + 2 + dlen, lo + j * st, xloc = xloc.bar_index, border_color = color(na), bgcolor = dj > 0 ? fpCU : fpCD))
+            if fpPoc
+                float pp = lo + (vol.indexof(vmax) + 0.5) * st
+                pl := line.new(xr - fpW, pp, xr, pp, xloc = xloc.bar_index, color = color.new(#FFFFFF, 30), width = 1)
+            float dsum = del.sum()
+            float vsum = vol.sum()
+            dl := label.new(xr + 2, lo, "Δ " + (dsum >= 0 ? "+" : "") + str.tostring(vsum > 0 ? dsum / vsum * 100 : 0, "0") + " %  (Footprint)", xloc = xloc.bar_index, style = label.style_label_upper_left, color = color(na), textcolor = dsum >= 0 ? color.new(fpCU, 0) : color.new(fpCD, 0), size = size.small, tooltip = "Kaufvolumen minus Verkaufsvolumen (Aggressor laut Footprint) über den sichtbaren Bereich, in Prozent des Gesamtvolumens. Kerzen mit Footprint: " + str.tostring(fpHave) + ", ohne: " + str.tostring(fpMiss))
