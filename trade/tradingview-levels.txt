@@ -325,7 +325,7 @@ trCol(int t) =>
 
 tPos = tPosS == "Oben rechts" ? position.top_right : tPosS == "Oben links" ? position.top_left : tPosS == "Unten rechts" ? position.bottom_right : tPosS == "Unten links" ? position.bottom_left : position.middle_right
 tSiz = tSizS == "Winzig" ? size.tiny : tSizS == "Klein" ? size.small : size.normal
-var table tTab = table.new(tPos, 2, 12, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
+var table tTab = table.new(tPos, 2, 16, bgcolor = color.new(#131722, 10), border_color = color.new(#363A45, 0), border_width = 1, frame_color = color.new(#363A45, 0), frame_width = 1)
 
 setRow(int r, string name, int t, bool lower) =>
     tTab.cell(0, r, name, text_color = color.new(#D1D4DC, 0), text_size = tSiz, text_halign = text.align_left)
@@ -1526,7 +1526,7 @@ vrDCD  = input.color(color.new(#EF5350, 45), "", inline = "vrd", group = grpVR)
 
 int    vrTfS = timeframe.in_seconds()
 string vrLtf = vrTfS <= 60 ? "" : vrTfS <= 3600 ? "1" : vrTfS <= 14400 ? "5" : vrTfS <= 86400 ? "60" : "240"
-bool   vrUseL = vrOn and vrPrec and vrLtf != ""
+bool   vrUseL = vrPrec and vrLtf != ""
 string vrRg = vrRange != "Automatisch" ? vrRange : vrTfS <= 900 ? "Vortag + heute" : vrTfS <= 3600 ? "Letzte 5 Handelstage" : "Dieser Monat"
 [vrAH, vrAL, vrAV, vrAO, vrAC] = request.security_lower_tf(syminfo.tickerid, vrUseL ? vrLtf : timeframe.period, [high, low, volume, open, close])
 
@@ -1858,35 +1858,381 @@ if barstate.islast
                                 lv.push(best2)
                                 vrMark(vrZl, vrZb, zP, xL, vrXR, vrXT, vrLo + (best2 + 0.5) * vrSt, "LVN", color.new(#4FC3F7, 0), zTol)
 
-// Tabelle: Delta der laufenden Session (fester Start) und Absorption (Desk: Zeile 2, sonst Zeile 11)
-if barstate.islast and tOn and vrOn and vrDTab and not na(vrSs)
-    float dwV = 0.0
-    float dwD = 0.0
-    int   dwN = vrH.size()
-    if dwN > 0
-        for k = dwN - 1 to 0
-            if vrT.get(k) < vrSs
-                break
-            dwV += vrV.get(k)
-            dwD += vrV.get(k) * (2 * vrB.get(k) - 1)
-    if not barstate.isconfirmed
-        array<float> dxH = array.new<float>()
-        array<float> dxL = array.new<float>()
-        array<float> dxV = array.new<float>()
-        array<int>   dxT = array.new<int>()
-        array<float> dxB = array.new<float>()
-        vrPut(dxH, dxL, dxV, dxT, dxB, vrAH, vrAL, vrAV, vrAO, vrAC, vrUseL)
-        if dxV.size() > 0
-            for k = 0 to dxV.size() - 1
-                dwV += dxV.get(k)
-                dwD += dxV.get(k) * (2 * dxB.get(k) - 1)
-    if dwV > 0
-        float  dwPct = dwD / dwV * 100
-        bool   absUp = close < vrSsO and dwPct >= vrDAbs
-        bool   absDn = close > vrSsO and dwPct <= -vrDAbs
-        string dwTxt = "Delta " + vrSsN + "-Session: " + (dwPct >= 0 ? "+" : "") + str.tostring(dwPct, "0") + " % " + (dwPct >= 0 ? "Käufer" : "Verkäufer")
-        string abTxt = absUp ? "Absorption ▲ Käufer fangen auf" : absDn ? "Absorption ▼ Verkäufer fangen auf" : math.abs(dwPct) < vrDAbs ? "ausgeglichen" : dwPct > 0 ? "Käufer drücken" : "Verkäufer drücken"
-        color  abCol = absUp ? color.new(#00E676, 0) : absDn ? color.new(#FF5252, 0) : color.new(#B2B5BE, 0)
-        int dwRow = vDesk ? 2 : 11
-        tTab.cell(0, dwRow, dwTxt, text_color = dwPct >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), text_size = tSiz, text_halign = text.align_left)
-        tTab.cell(1, dwRow, abTxt, text_color = abCol, text_size = tSiz, text_halign = text.align_left)
+
+// =====================================================================
+// 14 · PROFI-FILTER: SESSION-DELTA, RELATIVES VOLUMEN, MARKT-KOPPLUNG, SWEEP-BEWERTUNG
+// Bewertet jeden Liquiditäts-Sweep mit A / B / C, damit schwache Einstiege gar nicht erst passieren.
+// Alle Werte nur aus abgeschlossenen Kerzen: Marker erscheinen nach Kerzenschluss und verschwinden nicht mehr.
+// =====================================================================
+grpX    = "14 · Profi-Filter (Sweep-Bewertung)"
+pfOn    = input.bool(true, "Sweeps erkennen und bewerten (A / B / C)", group = grpX, tooltip = "Sweep = der Kurs sticht durch offene Liquidität (Vortag, Vorwoche, Session-Hoch/-Tief, Swing, pdPOC/pdVAH/pdVAL) und schließt innerhalb von höchstens 3 Kerzen wieder zurück.\nBewertung:\nA = in Freigabe-Richtung, Volumen über normal UND CVD-Divergenz, Markt (DXY/Zinsen) nicht dagegen, genug Tagesspanne übrig.\nB = in Freigabe-Richtung mit Volumen ODER CVD-Divergenz.\nC = Gegentrend oder ohne Bestätigung: Finger weg.\nDer Marker ist kein Einstieg: Bestätigung auf 5 Min (MSS/IFVG) abwarten, Stop hinter das Sweep-Extrem.")
+pfShowC = input.bool(false, "Auch C-Sweeps anzeigen (grau)", group = grpX, tooltip = "Standard aus: Es erscheinen nur Sweeps, die einen Trade wert sind.")
+pfRvMin = input.float(1.3, "Volumen beim Sweep mindestens (× normal)", minval = 1.0, maxval = 3.0, step = 0.1, group = grpX, tooltip = "Normal = Durchschnitt derselben Uhrzeit an den letzten Tagen. 1,3 = 30 % mehr als üblich: echte Stops wurden ausgelöst und aufgenommen.")
+pfRvN   = input.int(20, "Normales Volumen: Durchschnitt der letzten … Tage", minval = 5, maxval = 40, group = grpX)
+pfDivL  = input.int(40, "CVD-Divergenz: Vergleich mit Tief/Hoch der letzten … Kerzen", minval = 10, maxval = 150, group = grpX, tooltip = "Long: Der Sweep macht ein tieferes Tief als das tiefste Tief dieser Kerzen, das kumulierte Delta (CVD) liegt aber höher als damals. Die Verkäufer drücken nicht mehr nach. Short spiegelbildlich.")
+pfIm    = input.bool(true, "Markt-Kopplung prüfen (Dollar-Index, US-Zinsen)", group = grpX, tooltip = "EUR/USD, GBP/USD, Gold, Bitcoin: laufen meist gegen den Dollar-Index.\nUSD/JPY, USD/CAD, USD/CHF: laufen mit dem Dollar-Index.\nNasdaq, S&P 500, Dow, Gold: laufen meist gegen die US-Zinsen.\nRichtung je Stunde: Kurs und EMA 20 (1 Std) zeigen in dieselbe Richtung.")
+pfDSym  = input.symbol("TVC:DXY", "Dollar-Index", group = grpX)
+pfYSym  = input.symbol("TVC:US10Y", "US-Zinsen 10 Jahre", group = grpX)
+pfAlrt  = input.string("A und B", "Alarm bei", options = ["Nur A", "A und B"], group = grpX, tooltip = "Für die Alarme 'TC Sweep Long' und 'TC Sweep Short' (Alarm anlegen → Bedingung TC Levels).")
+
+pfCU = color.new(#00C853, 0)
+pfCB = color.new(#FFB300, 0)
+pfCC = color.new(#616161, 0)
+pfFmt(float x, string f) =>
+    (x >= 0 ? "+" : "−") + str.tostring(math.abs(x), f)
+
+// --- Delta je Kerze aus den 1-Min-Kerzen (gleiche Methode wie im Profil) und kumuliertes Delta (CVD)
+pfBar() =>
+    array<float> pa = array.new<float>()
+    array<float> pb = array.new<float>()
+    array<float> pv = array.new<float>()
+    array<int>   pt = array.new<int>()
+    array<float> pf = array.new<float>()
+    vrPut(pa, pb, pv, pt, pf, vrAH, vrAL, vrAV, vrAO, vrAC, vrUseL)
+    float bv = 0.0
+    float bd = 0.0
+    if pv.size() > 0
+        for k = 0 to pv.size() - 1
+            bv += pv.get(k)
+            bd += pv.get(k) * (2 * pf.get(k) - 1)
+    [bv, bd]
+[pfV, pfD] = pfBar()
+var float pfCvd = 0.0
+pfCvd += pfD
+
+// --- Delta je Session (heute): Asia, London, New York
+var float pfAV = 0.0
+var float pfAD = 0.0
+var float pfLV = 0.0
+var float pfLD = 0.0
+var float pfNV = 0.0
+var float pfND = 0.0
+var bool  pfAS = false
+var bool  pfLS0 = false
+var bool  pfNS = false
+if timeframe.isintraday
+    if inA and not inA[1]
+        pfAV := 0.0
+        pfAD := 0.0
+        pfLV := 0.0
+        pfLD := 0.0
+        pfNV := 0.0
+        pfND := 0.0
+        pfAS := true
+        pfLS0 := false
+        pfNS := false
+    if inL and not inL[1]
+        pfLV := 0.0
+        pfLD := 0.0
+        pfLS0 := true
+    if inN and not inN[1]
+        pfNV := 0.0
+        pfND := 0.0
+        pfNS := true
+    if inA
+        pfAV += pfV
+        pfAD += pfD
+    if inL
+        pfLV += pfV
+        pfLD += pfD
+    if inN
+        pfNV += pfV
+        pfND += pfD
+
+// --- Relatives Volumen: gleiche Uhrzeit der letzten Tage (bis 1 Std), sonst Durchschnitt der letzten 20 Kerzen
+int  pfTfS = timeframe.in_seconds()
+bool pfTod = timeframe.isintraday and pfTfS <= 3600 and 86400 % pfTfS == 0
+int  pfB   = pfTod ? int(86400 / pfTfS) : 1
+var array<float> pfVB = array.new<float>(pfB * 40, 0.0)
+var array<int>   pfVC = array.new<int>(pfB, 0)
+var array<int>   pfVP = array.new<int>(pfB, 0)
+int   pfBk  = pfTod ? int((time % 86400000) / (pfTfS * 1000)) : 0
+float pfSma = ta.sma(volume, 20)[1]
+
+pfAvg(int b) =>
+    int   c  = math.min(pfVC.get(b), pfRvN)
+    float sv = 0.0
+    if c > 0
+        for q = 1 to c
+            sv += pfVB.get(b * 40 + (pfVP.get(b) - q + 40) % 40)
+    c >= 5 ? sv / c : na
+
+var float pfRvB = na      // relatives Volumen der zuletzt abgeschlossenen Kerze
+var float pfSV  = 0.0     // Volumen der Session bis zur letzten abgeschlossenen Kerze
+var float pfSA  = 0.0     // normales Volumen für dieselben Kerzen
+var int   pfSsK = na
+if barstate.isconfirmed
+    float av = pfTod ? pfAvg(pfBk) : pfSma
+    pfRvB := nz(av) > 0 ? nz(volume) / av : na
+    if pfTod
+        if vrSs != pfSsK
+            pfSsK := vrSs
+            pfSV := 0.0
+            pfSA := 0.0
+        if nz(av) > 0
+            pfSV += nz(volume)
+            pfSA += av
+        int wp = pfVP.get(pfBk)
+        pfVB.set(pfBk * 40 + wp, nz(volume))
+        pfVP.set(pfBk, (wp + 1) % 40)
+        pfVC.set(pfBk, math.min(pfVC.get(pfBk) + 1, 40))
+
+// --- Markt-Kopplung: Dollar-Index und US-Zinsen (Richtung je Stunde)
+string pfTk  = str.upper(syminfo.ticker)
+bool   pfGold = str.contains(pfTk, "XAU") or str.contains(pfTk, "GOLD") or str.contains(pfTk, "XAG") or str.contains(pfTk, "SILVER")
+bool   pfFx   = syminfo.type == "forex"
+bool   pfIdx  = str.contains(pfTk, "NAS") or str.contains(pfTk, "NDX") or str.contains(pfTk, "US100") or str.contains(pfTk, "USTEC") or str.contains(pfTk, "TECH") or str.contains(pfTk, "SPX") or str.contains(pfTk, "US500") or str.contains(pfTk, "SP500") or str.contains(pfTk, "US30") or str.contains(pfTk, "DJI") or str.contains(pfTk, "DOW") or str.contains(pfTk, "US2000") or str.contains(pfTk, "RUT")
+bool   pfCry  = syminfo.type == "crypto" or str.contains(pfTk, "BTC") or str.contains(pfTk, "ETH")
+int    pfWD   = pfGold ? -1 : pfFx and syminfo.currency == "USD" ? -1 : pfFx and syminfo.basecurrency == "USD" ? 1 : pfCry ? -1 : 0
+int    pfWY   = pfGold or pfIdx ? -1 : 0
+bool   pfImA  = pfIm and (pfWD != 0 or pfWY != 0)
+pfDir() =>
+    float e = ta.ema(close, 20)
+    [close, e, e[3], close[4]]
+[pfDc, pfDe, pfDe3, pfDc4] = request.security(pfImA and pfWD != 0 ? pfDSym : syminfo.tickerid, "60", pfDir(), ignore_invalid_symbol = true)
+[pfYc, pfYe, pfYe3, pfYc4] = request.security(pfImA and pfWY != 0 ? pfYSym : syminfo.tickerid, "60", pfDir(), ignore_invalid_symbol = true)
+pfTr(float c, float e, float e3) =>
+    na(c) or na(e3) ? 0 : c > e and e > e3 ? 1 : c < e and e < e3 ? -1 : 0
+int pfDt = pfWD != 0 ? pfTr(pfDc, pfDe, pfDe3) : 0
+int pfYt = pfWY != 0 ? pfTr(pfYc, pfYe, pfYe3) : 0
+int pfSc = pfImA ? pfWD * pfDt + pfWY * pfYt : 0       // > 0 stützt Long, < 0 stützt Short
+
+// --- offene Liquidität (Stand der letzten abgeschlossenen Kerze) für die Sweep-Erkennung
+var array<float>  pfLP = array.new<float>()
+var array<string> pfLN = array.new<string>()
+var array<int>    pfLS = array.new<int>()     // 1 = unter dem Kurs (Long-Sweep), -1 = über dem Kurs (Short-Sweep)
+var array<float>  pfLW = array.new<float>()   // Gewicht
+pfLv(float p, string n, int sd, float w) =>
+    if not na(p)
+        pfLP.push(p)
+        pfLN.push(n)
+        pfLS.push(sd)
+        pfLW.push(w)
+    0
+
+float pfLo12 = ta.lowest(low, 12)[1]
+float pfHi12 = ta.highest(high, 12)[1]
+int   pfLoB  = ta.lowestbars(low, pfDivL)
+int   pfHiB  = ta.highestbars(high, pfDivL)
+float pfAtr  = nz(msAtr)
+
+// Kandidaten einer Seite: durchstochen und frisch (die letzten 12 Kerzen nicht darunter/darüber gehandelt)
+pfFind(int sd, bool needBack) =>
+    int    best = -1
+    string nm   = ""
+    int    cnt  = 0
+    if pfLP.size() > 0
+        for k = 0 to pfLP.size() - 1
+            float p  = pfLP.get(k)
+            bool  ok = pfLS.get(k) == sd and (sd == 1 ? low < p - 0.03 * pfAtr and pfLo12 > p : high > p + 0.03 * pfAtr and pfHi12 < p)
+            if ok and needBack
+                ok := sd == 1 ? close > p : close < p
+            if ok
+                if best < 0 or pfLW.get(k) > pfLW.get(best)
+                    best := k
+    if best >= 0
+        nm := pfLN.get(best)
+        float pb = pfLP.get(best)
+        for k = 0 to pfLP.size() - 1
+            if k != best and pfLS.get(k) == sd and math.abs(pfLP.get(k) - pb) <= 0.35 * pfAtr and cnt < 2 and not str.contains(nm, pfLN.get(k))
+                nm := nm + " · " + pfLN.get(k)
+                cnt += 1
+    [best, nm]
+
+// laufender Sweep, der noch nicht zurückgeschlossen hat (höchstens 3 Kerzen)
+var float  pfPL = na
+var string pfPN = ""
+var int    pfPI = na
+var int    pfPD = 0
+var float  pfPX = na
+var float  pfPR = na
+var float  pfPRL = na
+var float  pfPRC = na
+
+// Ergebnis des letzten Sweeps (für Tabelle und Alarm)
+var int    pfLastBar = na
+var int    pfLastDir = 0
+var string pfLastNm  = ""
+var string pfLastG   = ""
+var string pfLastCk  = ""
+var int    pfLastT   = na
+var array<label> pfMk = array.new<label>()
+bool pfNewL = false
+bool pfNewS = false
+string pfNewG = ""
+
+pfRate(int sd, string nm, float ex, float rv, float refLo, float refC) =>
+    bool   tOk  = frg == sd
+    bool   vOk  = not na(rv) and rv >= pfRvMin
+    bool   cOk  = sd == 1 ? ex < refLo and pfCvd > refC : ex > refLo and pfCvd < refC
+    bool   mOk  = not pfImA or pfSc * sd >= 0
+    float  aPct = nz(adrAvg) > 0 ? (dHi - dLo) / adrAvg * 100 : na
+    bool   rOk  = na(aPct) or aPct < 85
+    int    base = tOk ? (vOk and cOk ? 3 : vOk or cOk ? 2 : 1) : 1
+    base := base - (mOk ? 0 : 1) - (rOk ? 0 : 1)
+    string g    = base >= 3 ? "A" : base == 2 ? "B" : "C"
+    string ck   = "Trend " + (tOk ? "✓" : "✗") + "  Vol " + (vOk ? "✓" : "✗") + "  CVD " + (cOk ? "✓" : "✗") + (pfImA ? "  Markt " + (mOk ? "✓" : "✗") : "") + "  Platz " + (rOk ? "✓" : "✗")
+    string tip  = "Sweep " + (sd == 1 ? "Long" : "Short") + " · " + nm +
+         "\nTrend (Freigabe 1T/4H/1H): " + (tOk ? "✓ passt" : "✗ dagegen oder unklar") +
+         "\nVolumen: " + (na(rv) ? "noch zu wenig Daten" : str.tostring(rv, "0.0") + "× normal") + (vOk ? " ✓" : " ✗") +
+         "\nCVD-Divergenz: " + (cOk ? "✓ Extrem weiter, Delta nicht" : "✗ keine") +
+         (pfImA ? "\nMarkt (DXY/Zinsen): " + (pfSc * sd > 0 ? "✓ stützt" : pfSc * sd < 0 ? "✗ läuft dagegen" : "✓ neutral") : "") +
+         "\nTagesspanne verbraucht: " + (na(aPct) ? "–" : str.tostring(aPct, "0") + " %") + (rOk ? " ✓" : " ✗ wenig Platz") +
+         "\n\n" + (g == "A" ? "A-Setup: Bestätigung auf 5 Min abwarten, Stop hinter das Sweep-Extrem, Ziel 2R." : g == "B" ? "B-Setup: nur mit sauberer Bestätigung, eher kleinere Position." : "C: Finger weg.")
+    [g, ck, tip]
+
+if pfOn and barstate.isconfirmed and pfAtr > 0
+    int    sweepDir = 0
+    string sweepNm  = ""
+    float  sweepEx  = na
+    float  sweepRv  = na
+    float  sweepRL  = na
+    float  sweepRC  = na
+    // 1) laufenden Sweep weiterführen
+    if not na(pfPL)
+        pfPX := pfPD == 1 ? math.min(pfPX, low) : math.max(pfPX, high)
+        pfPR := math.max(nz(pfPR), nz(pfRvB))
+        bool back = pfPD == 1 ? close > pfPL : close < pfPL
+        if back
+            sweepDir := pfPD
+            sweepNm  := pfPN
+            sweepEx  := pfPX
+            sweepRv  := pfPR
+            sweepRL  := pfPRL
+            sweepRC  := pfPRC
+            pfPL := na
+        else if bar_index - pfPI >= 2 or math.abs(pfPX - pfPL) > 1.5 * pfAtr
+            pfPL := na
+    // 2) neuer Sweep auf dieser Kerze
+    if sweepDir == 0 and na(pfPL)
+        for sd = 1 to -1 by 2
+            if sweepDir == 0 and na(pfPL)
+                [bi, bn] = pfFind(sd, true)
+                int back0 = 1 - (sd == 1 ? pfLoB[1] : pfHiB[1])
+                if bi >= 0
+                    sweepDir := sd
+                    sweepNm  := bn
+                    sweepEx  := sd == 1 ? low : high
+                    sweepRv  := pfRvB
+                    sweepRL  := sd == 1 ? low[back0] : high[back0]
+                    sweepRC  := pfCvd[back0]
+                else
+                    [pi, pn] = pfFind(sd, false)
+                    if pi >= 0
+                        pfPL  := pfLP.get(pi)
+                        pfPN  := pn
+                        pfPI  := bar_index
+                        pfPD  := sd
+                        pfPX  := sd == 1 ? low : high
+                        pfPR  := pfRvB
+                        pfPRL := sd == 1 ? low[back0] : high[back0]
+                        pfPRC := pfCvd[back0]
+    // 3) bewerten und markieren
+    if sweepDir != 0 and (na(pfLastBar) or bar_index - pfLastBar >= 3 or pfLastDir != sweepDir)
+        [g, ck, tip] = pfRate(sweepDir, sweepNm, sweepEx, sweepRv, sweepRL, sweepRC)
+        pfLastBar := bar_index
+        pfLastDir := sweepDir
+        pfLastNm  := sweepNm
+        pfLastG   := g
+        pfLastCk  := ck
+        pfLastT   := time
+        pfNewL := sweepDir == 1
+        pfNewS := sweepDir == -1
+        pfNewG := g
+        if g != "C" or pfShowC
+            color bg = g == "A" ? pfCU : g == "B" ? pfCB : color.new(pfCC, 30)
+            pfMk.push(label.new(bar_index, sweepEx, g, xloc = xloc.bar_index, yloc = yloc.price, style = sweepDir == 1 ? label.style_label_up : label.style_label_down, color = bg, textcolor = g == "B" ? color.new(#131722, 0) : color.new(#FFFFFF, 0), size = size.tiny, tooltip = tip))
+            if pfMk.size() > 30
+                pfMk.shift().delete()
+
+// Liste für die nächste Kerze neu aufbauen (Stand nach Kerzenschluss)
+if barstate.isconfirmed
+    pfLP.clear()
+    pfLN.clear()
+    pfLS.clear()
+    pfLW.clear()
+    if timeframe.in_seconds() < 86400
+        if not na(pdl) and dLo > pdl
+            pfLv(pdl, "PDL", 1, 3.0)
+        if not na(pdh) and dHi < pdh
+            pfLv(pdh, "PDH", -1, 3.0)
+    if timeframe.in_seconds() < 604800
+        if not na(pwl) and wLo > pwl
+            pfLv(pwl, "PWL", 1, 4.0)
+        if not na(pwh) and wHi < pwh
+            pfLv(pwh, "PWH", -1, 4.0)
+    if timeframe.isintraday
+        if not slA.loTaken
+            pfLv(slA.cLo, "Asia L", 1, 2.0)
+        if not slA.hiTaken
+            pfLv(slA.cHi, "Asia H", -1, 2.0)
+        if not slL.loTaken
+            pfLv(slL.cLo, "LDN L", 1, 2.0)
+        if not slL.hiTaken
+            pfLv(slL.cHi, "LDN H", -1, 2.0)
+        if not slN.loTaken
+            pfLv(slN.cLo, "NY L", 1, 2.0)
+        if not slN.hiTaken
+            pfLv(slN.cHi, "NY H", -1, 2.0)
+    if msPlA.size() > 0
+        for k = 0 to msPlA.size() - 1
+            pfLv(msPlA.get(k), "Swing L", 1, 1.0)
+    if msPhA.size() > 0
+        for k = 0 to msPhA.size() - 1
+            pfLv(msPhA.get(k), "Swing H", -1, 1.0)
+    if not na(vpPD.poc)
+        pfLv(vpPD.poc, "pdPOC", close > vpPD.poc ? 1 : -1, 2.5)
+        pfLv(vpPD.vah, "pdVAH", close > vpPD.vah ? 1 : -1, 1.5)
+        pfLv(vpPD.val, "pdVAL", close > vpPD.val ? 1 : -1, 1.5)
+
+bool pfAlA = pfAlrt == "Nur A" ? pfNewG == "A" : pfNewG == "A" or pfNewG == "B"
+alertcondition(pfNewL and pfAlA, "TC Sweep Long", "TC Levels: bewerteter Sweep Long ({{ticker}}, {{interval}}) – Bestätigung auf 5 Min abwarten")
+alertcondition(pfNewS and pfAlA, "TC Sweep Short", "TC Levels: bewerteter Sweep Short ({{ticker}}, {{interval}}) – Bestätigung auf 5 Min abwarten")
+
+// --- Tabelle (Desk: Zeilen 2–4, sonst 11–13)
+if barstate.islast and tOn
+    int rD = vDesk ? 2 : 11
+    // Session-Delta
+    if vrDTab and timeframe.isintraday
+        float sesV = vrSsN == "NY" ? pfNV : vrSsN == "London" ? pfLV : pfAV
+        float sesD = vrSsN == "NY" ? pfND : vrSsN == "London" ? pfLD : pfAD
+        float sesP = sesV > 0 ? sesD / sesV * 100 : 0.0
+        string sTx = "Δ  Asia " + (pfAS and pfAV > 0 ? pfFmt(pfAD / pfAV * 100, "0") : "–") + "   LDN " + (pfLS0 and pfLV > 0 ? pfFmt(pfLD / pfLV * 100, "0") : "–") + "   NY " + (pfNS and pfNV > 0 ? pfFmt(pfND / pfNV * 100, "0") : "–") + " %"
+        bool   absUp = close < vrSsO and sesP >= vrDAbs
+        bool   absDn = close > vrSsO and sesP <= -vrDAbs
+        string abTx = absUp ? "Absorption ▲ Käufer fangen auf" : absDn ? "Absorption ▼ Verkäufer fangen auf" : math.abs(sesP) < vrDAbs ? vrSsN + ": ausgeglichen" : sesP > 0 ? vrSsN + ": Käufer drücken" : vrSsN + ": Verkäufer drücken"
+        color  abC  = absUp ? color.new(#00E676, 0) : absDn ? color.new(#FF5252, 0) : color.new(#B2B5BE, 0)
+        tTab.cell(0, rD, sTx, text_color = sesP >= 0 ? color.new(vrDCU, 0) : color.new(vrDCD, 0), text_size = tSiz, text_halign = text.align_left, tooltip = "Kaufvolumen minus Verkaufsvolumen je Session heute, in % des Session-Volumens (geschätzt aus 1-Min-Kerzen). Farbe = laufende Session.")
+        tTab.cell(1, rD, abTx, text_color = abC, text_size = tSiz, text_halign = text.align_left, tooltip = "Absorption: Der Kurs liegt gegen die Delta-Richtung (unter dem Session-Start, aber Käufer dominieren, oder umgekehrt). Große Orders fangen den Druck auf.")
+    // Relatives Volumen und Markt-Kopplung
+    float rvNow = na
+    if pfTod
+        float avL = pfAvg(pfBk)
+        float frc = barstate.isconfirmed ? 0.0 : math.max(0.05, math.min(1.0, (timenow - time) / (pfTfS * 1000.0)))
+        float sv2 = pfSV + (barstate.isconfirmed ? 0.0 : nz(volume))
+        float sa2 = pfSA + (barstate.isconfirmed or na(avL) ? 0.0 : avL * frc)
+        rvNow := sa2 > 0 ? sv2 / sa2 : na
+    else
+        rvNow := pfRvB
+    string rvTx = na(rvNow) ? "Volumen: noch zu wenig Daten" : "Volumen " + str.tostring(rvNow, "0.0") + "× normal" + (rvNow >= 1.5 ? "  · hoch" : rvNow < 0.7 ? "  · dünn, Vorsicht" : "")
+    color  rvC  = na(rvNow) ? color.new(#787B86, 0) : rvNow >= 1.5 ? color.new(#00E676, 0) : rvNow < 0.7 ? color.new(#FFA726, 0) : color.new(#D1D4DC, 0)
+    string imTx = "Markt: keine Kopplung"
+    color  imC  = color.new(#787B86, 0)
+    string imTip = "Für dieses Symbol gibt es keine feste Kopplung an Dollar oder Zinsen."
+    if pfImA
+        string aD = pfWD != 0 ? "DXY " + (pfDt == 1 ? "▲" : pfDt == -1 ? "▼" : "►") + "  " : ""
+        string aY = pfWY != 0 ? "US10Y " + (pfYt == 1 ? "▲" : pfYt == -1 ? "▼" : "►") + "  " : ""
+        string vd = frg != 0 ? (pfSc * frg > 0 ? "✔ stützt " + (frg == 1 ? "Long" : "Short") : pfSc * frg < 0 ? "⚠ gegen " + (frg == 1 ? "Long" : "Short") : "neutral") : (pfSc > 0 ? "Rückenwind Long" : pfSc < 0 ? "Rückenwind Short" : "neutral")
+        imTx := aD + aY + "→ " + vd
+        imC  := frg != 0 and pfSc * frg > 0 ? color.new(#00E676, 0) : frg != 0 and pfSc * frg < 0 ? color.new(#FFA726, 0) : color.new(#D1D4DC, 0)
+        imTip := (pfWD != 0 ? "Dollar-Index: " + pfFmt(nz(pfDc4) > 0 ? (pfDc - pfDc4) / pfDc4 * 100 : 0, "0.00") + " % in 4 Std" : "") + (pfWD != 0 and pfWY != 0 ? "\n" : "") + (pfWY != 0 ? "US-Zinsen 10 J.: " + pfFmt((nz(pfYc) - nz(pfYc4)) * 100, "0") + " Basispunkte in 4 Std" : "") + "\nRichtung: Kurs und EMA 20 auf 1 Std."
+    tTab.cell(0, rD + 1, rvTx, text_color = rvC, text_size = tSiz, text_halign = text.align_left, tooltip = "Volumen der laufenden Session im Vergleich zum Durchschnitt derselben Uhrzeit der letzten " + str.tostring(pfRvN) + " Tage. Bei CFDs ist das Tick-Volumen: für den Vergleich genauso aussagekräftig.")
+    tTab.cell(1, rD + 1, imTx, text_color = imC, text_size = tSiz, text_halign = text.align_left, tooltip = imTip)
+    // letzter Sweep mit Bewertung
+    if pfOn
+        bool fresh = not na(pfLastBar) and bar_index - pfLastBar <= 8
+        string swL = fresh ? "Sweep " + (pfLastDir == 1 ? "Long" : "Short") + " · " + pfLastNm + " (" + str.format_time(pfLastT, "HH:mm", TZ) + ")" : "Sweep"
+        string swR = fresh ? pfLastG + "   " + pfLastCk : "kein frischer Sweep · warten"
+        color  swC = not fresh ? color.new(#787B86, 0) : pfLastG == "A" ? pfCU : pfLastG == "B" ? pfCB : color.new(#9E9E9E, 0)
+        tTab.cell(0, rD + 2, swL, text_color = fresh ? color.new(#D1D4DC, 0) : color.new(#787B86, 0), text_size = tSiz, text_halign = text.align_left)
+        tTab.cell(1, rD + 2, swR, text_color = swC, text_size = tSiz, text_halign = text.align_left, tooltip = "A = alles passt, B = Trend plus eine Bestätigung, C = Finger weg. Fahr mit der Maus über den Marker am Chart für alle Details.")
