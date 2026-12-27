@@ -78,10 +78,11 @@ export function run(bars, opt = {}) {
       if (f) sw = { sd, nm: f.nm, ex: sd === 1 ? b.l : b.h, rv: rvB, refLo: r.lo, refC: r.c, i0: i };
       else { const g = find(sd, false); if (g) pend = { sd, p: g.p, nm: g.nm, i, x: sd === 1 ? b.l : b.h, rv: rvB, refLo: r.lo, refC: r.c }; }
     }
-    if (sw && (!last || i - last.i >= 3 || last.sd !== sw.sd)) {
+    if (sw) {
+      // Abstand: nach einem A/B-Marker in derselben Richtung erst nach opt.cool Kerzen wieder (C blockiert nichts)
       const r = rate({ sd: sw.sd, frg: b.frg, rv: sw.rv, rvMin, ex: sw.ex, refLo: sw.refLo, cvd, refC: sw.refC, imActive: !!opt.im, score: opt.im ? opt.im(i) : 0, adrPct: b.adrPct, inLN: b.inLN ?? true });
-      last = { i, sd: sw.sd, nm: sw.nm, ex: sw.ex, i0: sw.i0, ...r };
-      out.push(last);
+      const blocked = r.g !== 'C' && last && last.sd === sw.sd && i - last.i < (opt.cool ?? 8);
+      if (!blocked) { const o = { i, sd: sw.sd, nm: sw.nm, ex: sw.ex, i0: sw.i0, ...r }; out.push(o); if (r.g !== 'C') last = o; }
     }
   }
   return out;
@@ -215,11 +216,27 @@ if (process.argv[1] && process.argv[1].endsWith('test_pf.mjs')) {
     assert.deepEqual(s.A, [20, 2, true]); assert.deepEqual(s.L, [40, -4, true]); assert.deepEqual(s.N, [30, 11, true]);
   });
 
-  check('K: Pro Richtung höchstens ein Marker innerhalb von 3 Kerzen', () => {
+  check('K: Nahe Level werden zu einem Sweep zusammengefasst, stärkstes zuerst', () => {
     const b = series(30, () => ({ levels: [...LV, { p: 99.8, n: 'PDL', sd: 1, w: 3 }] }));
     Object.assign(b[20], { l: 99.5, c: 100.4 });
     const r = run(b);
     assert.equal(r.length, 1); assert.equal(r[0].nm, 'PDL · Asia L', 'stärkstes Level zuerst, nahe Level zusammengefasst');
+  });
+
+  check('L: Nach einem A-Marker kein zweiter A in derselben Richtung innerhalb von 8 Kerzen; C blockiert nichts', () => {
+    const lv2 = [{ p: 100, n: 'Asia L', sd: 1, w: 2 }, { p: 99.0, n: 'PDL', sd: 1, w: 3 }];
+    const mk = (frg) => {
+      const b = []; for (let i = 0; i < 8 * 96; i++) b.push({ t: T0 + i * 900000, o: 101, h: 101.6, l: 100.6, c: 101.2, v: 100, atr: 1, frg, adrPct: 50, levels: lv2 });
+      const i0 = 7 * 96 + 40;
+      Object.assign(b[i0], { l: 99.6, c: 100.4, v: 200 });
+      for (let k = i0 + 1; k < i0 + 4; k++) Object.assign(b[k], { o: 100.4, h: 100.8, l: 99.9, c: 100.5 });
+      Object.assign(b[i0 + 4], { o: 100.4, l: 98.6, c: 99.4, h: 100.5, v: 200 });
+      return b;
+    };
+    const r = run(mk(1));
+    assert.equal(r.length, 1, 'zweiter Sweep 4 Kerzen später wird nicht erneut markiert'); assert.equal(r[0].g, 'A');
+    const r2 = run(mk(-1));
+    assert.equal(r2.length, 2, 'C-Sweeps blockieren keine weiteren'); assert.ok(r2.every((x) => x.g === 'C'));
   });
 
   console.log(ok === n ? `Alle ${n} Prüfungen bestanden` : `${n - ok} von ${n} Prüfungen FEHLGESCHLAGEN`);

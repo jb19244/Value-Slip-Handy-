@@ -2052,6 +2052,8 @@ var float  pfPRC = na
 // Ergebnis des letzten Sweeps (für Tabelle und Alarm)
 var int    pfLastBar = na
 var int    pfLastDir = 0
+var int    pfAbBar   = na
+var int    pfAbDir   = 0
 var string pfLastNm  = ""
 var string pfLastG   = ""
 var string pfLastCk  = ""
@@ -2130,22 +2132,28 @@ if pfOn and barstate.isconfirmed and pfAtr > 0
                         pfPRL := sd == 1 ? low[back0] : high[back0]
                         pfPRC := pfCvd[back0]
     // 3) bewerten und markieren
-    if sweepDir != 0 and (na(pfLastBar) or bar_index - pfLastBar >= 3 or pfLastDir != sweepDir)
+    if sweepDir != 0
         [g, ck, tip] = pfRate(sweepDir, sweepNm, sweepEx, sweepRv, sweepRL, sweepRC)
-        pfLastBar := bar_index
-        pfLastDir := sweepDir
-        pfLastNm  := sweepNm
-        pfLastG   := g
-        pfLastCk  := ck
-        pfLastT   := time
-        pfNewL := sweepDir == 1
-        pfNewS := sweepDir == -1
-        pfNewG := g
-        if g != "C" or pfShowC
-            color bg = g == "A" ? pfCU : g == "B" ? pfCB : color.new(pfCC, 30)
-            pfMk.push(label.new(bar_index, sweepEx, g, xloc = xloc.bar_index, yloc = yloc.price, style = sweepDir == 1 ? label.style_label_up : label.style_label_down, color = bg, textcolor = g == "B" ? color.new(#131722, 0) : color.new(#FFFFFF, 0), size = size.tiny, tooltip = tip))
-            if pfMk.size() > 30
-                pfMk.shift().delete()
+        // nach einem A/B-Marker in derselben Richtung erst nach 8 Kerzen wieder; C blockiert nichts
+        bool blocked = g != "C" and not na(pfAbBar) and pfAbDir == sweepDir and bar_index - pfAbBar < 8
+        if not blocked and g != "C"
+            pfAbBar := bar_index
+            pfAbDir := sweepDir
+        if not blocked
+            pfLastBar := bar_index
+            pfLastDir := sweepDir
+            pfLastNm  := sweepNm
+            pfLastG   := g
+            pfLastCk  := ck
+            pfLastT   := time
+            pfNewL := sweepDir == 1
+            pfNewS := sweepDir == -1
+            pfNewG := g
+            if g != "C" or pfShowC
+                color bg = g == "A" ? pfCU : g == "B" ? pfCB : color.new(pfCC, 30)
+                pfMk.push(label.new(bar_index, sweepEx, g, xloc = xloc.bar_index, yloc = yloc.price, style = sweepDir == 1 ? label.style_label_up : label.style_label_down, color = bg, textcolor = g == "B" ? color.new(#131722, 0) : color.new(#FFFFFF, 0), size = size.tiny, tooltip = tip))
+                if pfMk.size() > 30
+                    pfMk.shift().delete()
 
 // Liste für die nächste Kerze neu aufbauen (Stand nach Kerzenschluss)
 if barstate.isconfirmed
