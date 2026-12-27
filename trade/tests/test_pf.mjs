@@ -24,11 +24,12 @@ export class Rvol {
 }
 
 // Bewertung wie pfRate
-export function rate({ sd, frg, rv, rvMin = 1.3, ex, refLo, cvd, refC, imActive = false, score = 0, adrPct = null }) {
+export function rate({ sd, frg, rv, rvMin = 1.3, ex, refLo, cvd, refC, imActive = false, score = 0, adrPct = null, inLN = true }) {
   const tOk = frg === sd, vOk = rv != null && rv >= rvMin;
   const cOk = sd === 1 ? ex < refLo && cvd > refC : ex > refLo && cvd < refC;
   const mOk = !imActive || score * sd >= 0, rOk = adrPct == null || adrPct < 85;
-  return { g: tOk && vOk && rOk ? (mOk ? 'A' : 'B') : 'C', tOk, vOk, cOk, mOk, rOk };
+  const zOk = inLN;
+  return { g: tOk && vOk && rOk && zOk ? (mOk ? 'A' : 'B') : 'C', tOk, vOk, cOk, mOk, rOk, zOk };
 }
 
 // Ablauf je abgeschlossener Kerze wie im Pine-Code.
@@ -78,7 +79,7 @@ export function run(bars, opt = {}) {
       else { const g = find(sd, false); if (g) pend = { sd, p: g.p, nm: g.nm, i, x: sd === 1 ? b.l : b.h, rv: rvB, refLo: r.lo, refC: r.c }; }
     }
     if (sw && (!last || i - last.i >= 3 || last.sd !== sw.sd)) {
-      const r = rate({ sd: sw.sd, frg: b.frg, rv: sw.rv, rvMin, ex: sw.ex, refLo: sw.refLo, cvd, refC: sw.refC, imActive: !!opt.im, score: opt.im ? opt.im(i) : 0, adrPct: b.adrPct });
+      const r = rate({ sd: sw.sd, frg: b.frg, rv: sw.rv, rvMin, ex: sw.ex, refLo: sw.refLo, cvd, refC: sw.refC, imActive: !!opt.im, score: opt.im ? opt.im(i) : 0, adrPct: b.adrPct, inLN: b.inLN ?? true });
       last = { i, sd: sw.sd, nm: sw.nm, ex: sw.ex, i0: sw.i0, ...r };
       out.push(last);
     }
@@ -155,6 +156,7 @@ if (process.argv[1] && process.argv[1].endsWith('test_pf.mjs')) {
     assert.equal(rate({ ...base, rv: 1.6, cvd: 10, refC: 0, adrPct: 95 }).g, 'C', 'Tagesspanne aufgebraucht');
     assert.equal(rate({ ...base, rv: 1.6, cvd: 10, refC: 0, adrPct: 84 }).g, 'A');
     assert.equal(rate({ sd: -1, frg: -1, ex: 101, refLo: 100, rv: 2, cvd: -5, refC: 0 }).g, 'A', 'Short spiegelbildlich');
+    assert.equal(rate({ ...base, rv: 1.6, cvd: 10, refC: 0, inLN: false }).g, 'C', 'nachts/Asia immer C');
   });
 
   check('F: CVD-Divergenz im Ablauf: tieferes Tief, aber Käufer stärker als beim alten Tief → CVD ✓', () => {

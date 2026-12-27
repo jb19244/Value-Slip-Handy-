@@ -1865,7 +1865,7 @@ if barstate.islast
 // Alle Werte nur aus abgeschlossenen Kerzen: Marker erscheinen nach Kerzenschluss und verschwinden nicht mehr.
 // =====================================================================
 grpX    = "14 · Profi-Filter (Sweep-Bewertung)"
-pfOn    = input.bool(true, "Sweeps erkennen und bewerten (A / B / C)", group = grpX, tooltip = "Sweep = der Kurs sticht durch offene Liquidität (Vortag, Vorwoche, Session-Hoch/-Tief, Swing, pdPOC/pdVAH/pdVAL) und schließt innerhalb von höchstens 3 Kerzen wieder zurück.\nBewertung:\nA = in Freigabe-Richtung, Volumen über normal, Tagesspanne unter 85 % verbraucht, Markt (DXY/Zinsen) nicht dagegen.\nB = wie A, aber Dollar/Zinsen laufen dagegen.\nC = Gegentrend, zu wenig Volumen oder Tagesspanne aufgebraucht: Finger weg.\nCVD-Divergenz wird als Zusatz angezeigt (+ CVD), entscheidet aber nicht über die Stufe.\nDer Marker ist kein Einstieg: Bestätigung auf 5 Min (MSS/IFVG) abwarten, Stop hinter das Sweep-Extrem.")
+pfOn    = input.bool(true, "Sweeps erkennen und bewerten (A / B / C)", group = grpX, tooltip = "Sweep = der Kurs sticht durch offene Liquidität (Vortag, Vorwoche, Session-Hoch/-Tief, Swing, pdPOC/pdVAH/pdVAL) und schließt innerhalb von höchstens 3 Kerzen wieder zurück.\nBewertung:\nA = in Freigabe-Richtung, Volumen über normal, Tagesspanne unter 85 % verbraucht, während London oder New York, Markt (DXY/Zinsen) nicht dagegen.\nB = wie A, aber Dollar/Zinsen laufen dagegen.\nC = Gegentrend, zu wenig Volumen, Tagesspanne aufgebraucht oder nachts/Asia: Finger weg.\nCVD-Divergenz wird als Zusatz angezeigt (+ CVD), entscheidet aber nicht über die Stufe.\nDer Marker ist kein Einstieg: Bestätigung auf 5 Min (MSS/IFVG) abwarten, Stop hinter das Sweep-Extrem.")
 pfShowC = input.bool(false, "Auch C-Sweeps anzeigen (grau)", group = grpX, tooltip = "Standard aus: Es erscheinen nur Sweeps, die einen Trade wert sind.")
 pfRvMin = input.float(1.3, "Volumen beim Sweep mindestens (× normal)", minval = 1.0, maxval = 3.0, step = 0.1, group = grpX, tooltip = "Normal = Durchschnitt derselben Uhrzeit an den letzten Tagen. 1,3 = 30 % mehr als üblich: echte Stops wurden ausgelöst und aufgenommen.")
 pfRvN   = input.int(20, "Normales Volumen: Durchschnitt der letzten … Tage", minval = 5, maxval = 40, group = grpX)
@@ -2068,15 +2068,17 @@ pfRate(int sd, string nm, float ex, float rv, float refLo, float refC) =>
     bool   mOk  = not pfImA or pfSc * sd >= 0
     float  aPct = nz(adrAvg) > 0 ? (dHi - dLo) / adrAvg * 100 : na
     bool   rOk  = na(aPct) or aPct < 85
+    bool   zOk  = not timeframe.isintraday or inL or inN
     // Pflicht: Trend, Volumen, Platz (im Backtest die Kriterien mit dem klaren Unterschied). Markt dagegen = B.
-    string g    = tOk and vOk and rOk ? (mOk ? "A" : "B") : "C"
-    string ck   = "Trend " + (tOk ? "✓" : "✗") + "  Vol " + (vOk ? "✓" : "✗") + "  Platz " + (rOk ? "✓" : "✗") + (pfImA ? "  Markt " + (mOk ? "✓" : "✗") : "") + (cOk ? "  + CVD" : "")
+    string g    = tOk and vOk and rOk and zOk ? (mOk ? "A" : "B") : "C"
+    string ck   = "Trend " + (tOk ? "✓" : "✗") + "  Vol " + (vOk ? "✓" : "✗") + "  Platz " + (rOk ? "✓" : "✗") + "  Zeit " + (zOk ? "✓" : "✗") + (pfImA ? "  Markt " + (mOk ? "✓" : "✗") : "") + (cOk ? "  + CVD" : "")
     string tip  = "Sweep " + (sd == 1 ? "Long" : "Short") + " · " + nm +
          "\nTrend (Freigabe 1T/4H/1H): " + (tOk ? "✓ passt" : "✗ dagegen oder unklar") +
          "\nVolumen: " + (na(rv) ? "noch zu wenig Daten" : str.tostring(rv, "0.0") + "× normal") + (vOk ? " ✓" : " ✗") +
          "\nCVD-Divergenz (Zusatz): " + (cOk ? "✓ Extrem weiter, Delta nicht" : "– keine") +
          (pfImA ? "\nMarkt (DXY/Zinsen): " + (pfSc * sd > 0 ? "✓ stützt" : pfSc * sd < 0 ? "✗ läuft dagegen" : "✓ neutral") : "") +
          "\nTagesspanne verbraucht: " + (na(aPct) ? "–" : str.tostring(aPct, "0") + " %") + (rOk ? " ✓" : " ✗ wenig Platz") +
+         "\nSession: " + (zOk ? "✓ London/New York" : "✗ außerhalb London/NY (dünner Markt)") +
          "\n\n" + (g == "A" ? "A-Setup: Bestätigung auf 5 Min abwarten, Stop hinter das Sweep-Extrem, Ziel 2R." : g == "B" ? "B-Setup: alles passt, aber Dollar/Zinsen laufen dagegen. Nur mit sauberer Bestätigung, kleinere Position." : "C: Finger weg.")
     [g, ck, tip]
 
@@ -2104,7 +2106,8 @@ if pfOn and barstate.isconfirmed and pfAtr > 0
             pfPL := na
     // 2) neuer Sweep auf dieser Kerze
     if sweepDir == 0 and na(pfPL)
-        for sd = 1 to -1 by 2
+        for side = 0 to 1
+            int sd = side == 0 ? 1 : -1
             if sweepDir == 0 and na(pfPL)
                 [bi, bn] = pfFind(sd, true)
                 int back0 = 1 - (sd == 1 ? pfLoB[1] : pfHiB[1])
